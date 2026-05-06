@@ -1,58 +1,490 @@
-from fastapi import FastAPI, APIRouter
 from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-import os
-import logging
 from pathlib import Path
-from pydantic import BaseModel, Field
-from typing import List
-import uuid
-from datetime import datetime
-
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request
+from starlette.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+import os
+import logging
+import uuid
+import bcrypt
+import jwt
+from datetime import datetime, timezone, timedelta
+from pydantic import BaseModel, Field, EmailStr
+from typing import List, Optional
+
+# --- DB ---
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI()
-
-# Create a router with the /api prefix
+# --- App ---
+app = FastAPI(title="FMCG Sales API")
 api_router = APIRouter(prefix="/api")
 
+JWT_ALGORITHM = "HS256"
+JWT_SECRET = os.environ["JWT_SECRET"]
 
-# Define Models
-class StatusCheck(BaseModel):
+# ============ AUTH HELPERS ============
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+def verify_password(plain: str, hashed: str) -> bool:
+    return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+
+def create_access_token(user_id: str, email: str, role: str) -> str:
+    payload = {
+        "sub": user_id, "email": email, "role": role,
+        "exp": datetime.now(timezone.utc) + timedelta(days=7), "type": "access"
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+async def get_current_user(request: Request) -> dict:
+    auth_header = request.headers.get("Authorization", "")
+    token = None
+    if auth_header.startswith("Bearer "):
+        token = auth_header[7:]
+    if not token:
+        token = request.cookies.get("access_token")
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        return user
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+def require_roles(*roles):
+    async def checker(user: dict = Depends(get_current_user)):
+        if user.get("role") not in roles:
+            raise HTTPException(status_code=403, detail="Insufficient permissions")
+        return user
+    return checker
+
+# ============ MODELS ============
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str
+    name: str
+    role: str = "sales_rep"  # sales_rep, manager, admin
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+class UserOut(BaseModel):
+    id: str
+    email: str
+    name: str
+    role: str
+    manager_id: Optional[str] = None
+
+class AuthResponse(BaseModel):
+    token: str
+    user: UserOut
+
+class Product(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    sku: str
+    name: str
+    category: str
+    price: float
+    stock: int
+    image_url: Optional[str] = None
+    description: Optional[str] = None
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class ProductCreate(BaseModel):
+    sku: str
+    name: str
+    category: str
+    price: float
+    stock: int
+    image_url: Optional[str] = None
+    description: Optional[str] = None
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
+class Outlet(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str
+    owner_name: str
+    phone: str
+    address: str
+    latitude: float
+    longitude: float
+    channel: str = "general_trade"  # general_trade, modern_trade, horeca
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.dict()
-    status_obj = StatusCheck(**status_dict)
-    _ = await db.status_checks.insert_one(status_obj.dict())
-    return status_obj
+class OutletCreate(BaseModel):
+    name: str
+    owner_name: str
+    phone: str
+    address: str
+    latitude: float
+    longitude: float
+    channel: str = "general_trade"
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    status_checks = await db.status_checks.find().to_list(1000)
-    return [StatusCheck(**status_check) for status_check in status_checks]
+class OrderItem(BaseModel):
+    product_id: str
+    product_name: str
+    quantity: int
+    price: float
 
-# Include the router in the main app
+class Order(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    outlet_id: str
+    outlet_name: str
+    sales_rep_id: str
+    sales_rep_name: str
+    items: List[OrderItem]
+    total: float
+    status: str = "pending"  # pending, approved, delivered, rejected
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class OrderCreate(BaseModel):
+    outlet_id: str
+    items: List[OrderItem]
+
+class Visit(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    outlet_id: str
+    outlet_name: str
+    sales_rep_id: str
+    sales_rep_name: str
+    latitude: float
+    longitude: float
+    notes: Optional[str] = None
+    checked_in_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class VisitCreate(BaseModel):
+    outlet_id: str
+    latitude: float
+    longitude: float
+    notes: Optional[str] = None
+
+class Attendance(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    user_name: str
+    type: str  # "check_in" or "check_out"
+    latitude: float
+    longitude: float
+    timestamp: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class AttendanceCreate(BaseModel):
+    type: str
+    latitude: float
+    longitude: float
+
+class BeatPlan(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    sales_rep_id: str
+    date: str  # YYYY-MM-DD
+    outlet_ids: List[str]
+
+class BeatPlanCreate(BaseModel):
+    sales_rep_id: str
+    date: str
+    outlet_ids: List[str]
+
+# ============ AUTH ENDPOINTS ============
+@api_router.post("/auth/register", response_model=AuthResponse)
+async def register(req: RegisterRequest):
+    email = req.email.lower()
+    if await db.users.find_one({"email": email}):
+        raise HTTPException(status_code=400, detail="Email already registered")
+    if req.role not in ["sales_rep", "manager", "admin"]:
+        raise HTTPException(status_code=400, detail="Invalid role")
+    user_id = str(uuid.uuid4())
+    user_doc = {
+        "id": user_id, "email": email, "name": req.name, "role": req.role,
+        "password_hash": hash_password(req.password),
+        "manager_id": None,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    await db.users.insert_one(user_doc)
+    token = create_access_token(user_id, email, req.role)
+    return {"token": token, "user": {"id": user_id, "email": email, "name": req.name, "role": req.role, "manager_id": None}}
+
+@api_router.post("/auth/login", response_model=AuthResponse)
+async def login(req: LoginRequest):
+    email = req.email.lower()
+    user = await db.users.find_one({"email": email})
+    if not user or not verify_password(req.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    token = create_access_token(user["id"], user["email"], user["role"])
+    return {"token": token, "user": {"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"], "manager_id": user.get("manager_id")}}
+
+@api_router.get("/auth/me", response_model=UserOut)
+async def me(user: dict = Depends(get_current_user)):
+    return {"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"], "manager_id": user.get("manager_id")}
+
+# ============ PRODUCTS ============
+@api_router.get("/products", response_model=List[Product])
+async def list_products(user: dict = Depends(get_current_user)):
+    items = await db.products.find({}, {"_id": 0}).to_list(1000)
+    return items
+
+@api_router.post("/products", response_model=Product)
+async def create_product(p: ProductCreate, user: dict = Depends(require_roles("admin"))):
+    prod = Product(**p.dict())
+    await db.products.insert_one(prod.dict())
+    return prod
+
+@api_router.delete("/products/{product_id}")
+async def delete_product(product_id: str, user: dict = Depends(require_roles("admin"))):
+    result = await db.products.delete_one({"id": product_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"ok": True}
+
+# ============ OUTLETS ============
+@api_router.get("/outlets", response_model=List[Outlet])
+async def list_outlets(user: dict = Depends(get_current_user)):
+    items = await db.outlets.find({}, {"_id": 0}).to_list(1000)
+    return items
+
+@api_router.post("/outlets", response_model=Outlet)
+async def create_outlet(o: OutletCreate, user: dict = Depends(require_roles("admin", "manager"))):
+    outlet = Outlet(**o.dict())
+    await db.outlets.insert_one(outlet.dict())
+    return outlet
+
+# ============ ORDERS ============
+@api_router.get("/orders", response_model=List[Order])
+async def list_orders(user: dict = Depends(get_current_user)):
+    query = {}
+    if user["role"] == "sales_rep":
+        query["sales_rep_id"] = user["id"]
+    items = await db.orders.find(query, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    return items
+
+@api_router.post("/orders", response_model=Order)
+async def create_order(req: OrderCreate, user: dict = Depends(get_current_user)):
+    outlet = await db.outlets.find_one({"id": req.outlet_id}, {"_id": 0})
+    if not outlet:
+        raise HTTPException(status_code=404, detail="Outlet not found")
+    total = sum(item.quantity * item.price for item in req.items)
+    order = Order(
+        outlet_id=outlet["id"], outlet_name=outlet["name"],
+        sales_rep_id=user["id"], sales_rep_name=user["name"],
+        items=req.items, total=total
+    )
+    await db.orders.insert_one(order.dict())
+    return order
+
+@api_router.patch("/orders/{order_id}/status")
+async def update_order_status(order_id: str, body: dict, user: dict = Depends(require_roles("manager", "admin"))):
+    status = body.get("status")
+    if status not in ["pending", "approved", "delivered", "rejected"]:
+        raise HTTPException(status_code=400, detail="Invalid status")
+    result = await db.orders.update_one({"id": order_id}, {"$set": {"status": status}})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return {"ok": True}
+
+# ============ VISITS ============
+@api_router.get("/visits", response_model=List[Visit])
+async def list_visits(user: dict = Depends(get_current_user)):
+    query = {}
+    if user["role"] == "sales_rep":
+        query["sales_rep_id"] = user["id"]
+    items = await db.visits.find(query, {"_id": 0}).sort("checked_in_at", -1).to_list(500)
+    return items
+
+@api_router.post("/visits", response_model=Visit)
+async def create_visit(req: VisitCreate, user: dict = Depends(get_current_user)):
+    outlet = await db.outlets.find_one({"id": req.outlet_id}, {"_id": 0})
+    if not outlet:
+        raise HTTPException(status_code=404, detail="Outlet not found")
+    visit = Visit(
+        outlet_id=outlet["id"], outlet_name=outlet["name"],
+        sales_rep_id=user["id"], sales_rep_name=user["name"],
+        latitude=req.latitude, longitude=req.longitude, notes=req.notes
+    )
+    await db.visits.insert_one(visit.dict())
+    return visit
+
+# ============ ATTENDANCE ============
+@api_router.get("/attendance", response_model=List[Attendance])
+async def list_attendance(user: dict = Depends(get_current_user)):
+    query = {}
+    if user["role"] == "sales_rep":
+        query["user_id"] = user["id"]
+    items = await db.attendance.find(query, {"_id": 0}).sort("timestamp", -1).to_list(500)
+    return items
+
+@api_router.post("/attendance", response_model=Attendance)
+async def create_attendance(req: AttendanceCreate, user: dict = Depends(get_current_user)):
+    if req.type not in ["check_in", "check_out"]:
+        raise HTTPException(status_code=400, detail="Invalid type")
+    att = Attendance(
+        user_id=user["id"], user_name=user["name"],
+        type=req.type, latitude=req.latitude, longitude=req.longitude
+    )
+    await db.attendance.insert_one(att.dict())
+    return att
+
+# ============ BEAT PLAN ============
+@api_router.get("/beat-plan/today")
+async def beat_plan_today(user: dict = Depends(get_current_user)):
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    plan = await db.beat_plans.find_one({"sales_rep_id": user["id"], "date": today}, {"_id": 0})
+    if not plan:
+        return {"date": today, "outlets": []}
+    outlets = await db.outlets.find({"id": {"$in": plan["outlet_ids"]}}, {"_id": 0}).to_list(100)
+    return {"date": today, "outlets": outlets}
+
+@api_router.post("/beat-plan", response_model=BeatPlan)
+async def create_beat_plan(req: BeatPlanCreate, user: dict = Depends(require_roles("manager", "admin"))):
+    await db.beat_plans.delete_many({"sales_rep_id": req.sales_rep_id, "date": req.date})
+    plan = BeatPlan(**req.dict())
+    await db.beat_plans.insert_one(plan.dict())
+    return plan
+
+# ============ ANALYTICS ============
+@api_router.get("/analytics/summary")
+async def analytics_summary(user: dict = Depends(get_current_user)):
+    query = {}
+    if user["role"] == "sales_rep":
+        query["sales_rep_id"] = user["id"]
+    orders = await db.orders.find(query, {"_id": 0}).to_list(5000)
+    total_revenue = sum(o["total"] for o in orders if o["status"] != "rejected")
+    total_orders = len(orders)
+    pending = len([o for o in orders if o["status"] == "pending"])
+    approved = len([o for o in orders if o["status"] == "approved"])
+
+    visit_query = {}
+    if user["role"] == "sales_rep":
+        visit_query["sales_rep_id"] = user["id"]
+    visits_count = await db.visits.count_documents(visit_query)
+
+    # Target hardcoded per user
+    target = 100000.0
+    # Top products
+    product_totals = {}
+    for o in orders:
+        for it in o.get("items", []):
+            k = it["product_name"]
+            product_totals[k] = product_totals.get(k, 0) + it["quantity"] * it["price"]
+    top_products = sorted(product_totals.items(), key=lambda x: -x[1])[:5]
+    top_products = [{"name": n, "revenue": v} for n, v in top_products]
+
+    return {
+        "total_revenue": total_revenue,
+        "total_orders": total_orders,
+        "pending_orders": pending,
+        "approved_orders": approved,
+        "visits": visits_count,
+        "target": target,
+        "achievement_pct": round(min(100, (total_revenue / target) * 100), 1) if target > 0 else 0,
+        "top_products": top_products
+    }
+
+@api_router.get("/analytics/team")
+async def analytics_team(user: dict = Depends(require_roles("manager", "admin"))):
+    reps = await db.users.find({"role": "sales_rep"}, {"_id": 0, "password_hash": 0}).to_list(500)
+    results = []
+    for rep in reps:
+        orders = await db.orders.find({"sales_rep_id": rep["id"]}, {"_id": 0}).to_list(1000)
+        revenue = sum(o["total"] for o in orders if o["status"] != "rejected")
+        visits = await db.visits.count_documents({"sales_rep_id": rep["id"]})
+        results.append({
+            "id": rep["id"], "name": rep["name"], "email": rep["email"],
+            "revenue": revenue, "orders": len(orders), "visits": visits
+        })
+    results.sort(key=lambda x: -x["revenue"])
+    return {"reps": results}
+
+# ============ USERS (admin) ============
+@api_router.get("/users", response_model=List[UserOut])
+async def list_users(user: dict = Depends(require_roles("admin", "manager"))):
+    items = await db.users.find({}, {"_id": 0, "password_hash": 0}).to_list(1000)
+    return items
+
+# ============ SEEDING ============
+async def seed_data():
+    # Admin
+    admin_email = os.environ.get("ADMIN_EMAIL", "admin@fmcg.com")
+    admin_password = os.environ.get("ADMIN_PASSWORD", "admin123")
+    if not await db.users.find_one({"email": admin_email}):
+        await db.users.insert_one({
+            "id": str(uuid.uuid4()), "email": admin_email, "name": "Admin User",
+            "role": "admin", "password_hash": hash_password(admin_password),
+            "manager_id": None, "created_at": datetime.now(timezone.utc).isoformat()
+        })
+
+    # Manager
+    if not await db.users.find_one({"email": "manager@fmcg.com"}):
+        await db.users.insert_one({
+            "id": str(uuid.uuid4()), "email": "manager@fmcg.com", "name": "Sarah Manager",
+            "role": "manager", "password_hash": hash_password("manager123"),
+            "manager_id": None, "created_at": datetime.now(timezone.utc).isoformat()
+        })
+
+    # Sales Rep
+    if not await db.users.find_one({"email": "rep@fmcg.com"}):
+        await db.users.insert_one({
+            "id": str(uuid.uuid4()), "email": "rep@fmcg.com", "name": "Raj Kumar",
+            "role": "sales_rep", "password_hash": hash_password("rep12345"),
+            "manager_id": None, "created_at": datetime.now(timezone.utc).isoformat()
+        })
+
+    # Products
+    if await db.products.count_documents({}) == 0:
+        sample_products = [
+            {"sku": "CHP001", "name": "Lays Classic Salted 52g", "category": "Snacks", "price": 20.0, "stock": 500, "image_url": "https://images.unsplash.com/photo-1694101493127-eca6dfef5011?crop=entropy&cs=srgb&fm=jpg&w=400&q=80", "description": "Crispy classic salted potato chips"},
+            {"sku": "CHP002", "name": "Kurkure Masala Munch 85g", "category": "Snacks", "price": 30.0, "stock": 300, "image_url": "https://images.unsplash.com/photo-1694101493127-eca6dfef5011?crop=entropy&cs=srgb&fm=jpg&w=400&q=80", "description": "Tangy masala flavored snacks"},
+            {"sku": "BEV001", "name": "Coca-Cola 300ml Can", "category": "Beverages", "price": 40.0, "stock": 800, "image_url": "https://images.unsplash.com/photo-1696739696220-8d2e27465662?crop=entropy&cs=srgb&fm=jpg&w=400&q=80", "description": "Refreshing cola drink"},
+            {"sku": "BEV002", "name": "Sprite 300ml Can", "category": "Beverages", "price": 40.0, "stock": 600, "image_url": "https://images.unsplash.com/photo-1696739696220-8d2e27465662?crop=entropy&cs=srgb&fm=jpg&w=400&q=80", "description": "Lemon-lime soda"},
+            {"sku": "BEV003", "name": "Bisleri Water 1L", "category": "Beverages", "price": 20.0, "stock": 1000, "image_url": "https://images.unsplash.com/photo-1696739696220-8d2e27465662?crop=entropy&cs=srgb&fm=jpg&w=400&q=80", "description": "Packaged drinking water"},
+            {"sku": "BIS001", "name": "Parle-G 100g", "category": "Biscuits", "price": 10.0, "stock": 1500, "image_url": "https://images.unsplash.com/photo-1694101493127-eca6dfef5011?crop=entropy&cs=srgb&fm=jpg&w=400&q=80", "description": "Glucose biscuits"},
+            {"sku": "BIS002", "name": "Oreo Chocolate 120g", "category": "Biscuits", "price": 35.0, "stock": 450, "image_url": "https://images.unsplash.com/photo-1694101493127-eca6dfef5011?crop=entropy&cs=srgb&fm=jpg&w=400&q=80", "description": "Chocolate sandwich cookies"},
+            {"sku": "CHO001", "name": "Dairy Milk Silk 60g", "category": "Chocolate", "price": 80.0, "stock": 200, "image_url": "https://images.unsplash.com/photo-1694101493127-eca6dfef5011?crop=entropy&cs=srgb&fm=jpg&w=400&q=80", "description": "Smooth milk chocolate"},
+        ]
+        for p in sample_products:
+            prod = Product(**p)
+            await db.products.insert_one(prod.dict())
+
+    # Outlets
+    if await db.outlets.count_documents({}) == 0:
+        sample_outlets = [
+            {"name": "Sharma Kirana Store", "owner_name": "Rajesh Sharma", "phone": "+91 9876543210", "address": "Shop 12, MG Road, Bangalore", "latitude": 12.9716, "longitude": 77.5946, "channel": "general_trade"},
+            {"name": "FreshMart Supermarket", "owner_name": "Priya Nair", "phone": "+91 9876543211", "address": "Indiranagar 100ft Rd, Bangalore", "latitude": 12.9784, "longitude": 77.6408, "channel": "modern_trade"},
+            {"name": "Quick Stop Cafe", "owner_name": "Arjun Mehta", "phone": "+91 9876543212", "address": "Koramangala 5th Block, Bangalore", "latitude": 12.9352, "longitude": 77.6245, "channel": "horeca"},
+            {"name": "Daily Needs Store", "owner_name": "Sunita Reddy", "phone": "+91 9876543213", "address": "HSR Layout Sector 2, Bangalore", "latitude": 12.9121, "longitude": 77.6446, "channel": "general_trade"},
+            {"name": "BigBasket Hub", "owner_name": "Kiran Rao", "phone": "+91 9876543214", "address": "Whitefield Main Rd, Bangalore", "latitude": 12.9698, "longitude": 77.7500, "channel": "modern_trade"},
+            {"name": "Corner Grocery", "owner_name": "Mohammed Ali", "phone": "+91 9876543215", "address": "Jayanagar 4th Block, Bangalore", "latitude": 12.9250, "longitude": 77.5938, "channel": "general_trade"},
+        ]
+        for o in sample_outlets:
+            outlet = Outlet(**o)
+            await db.outlets.insert_one(outlet.dict())
+
+    # Beat plan for rep today
+    rep = await db.users.find_one({"email": "rep@fmcg.com"})
+    if rep:
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        existing = await db.beat_plans.find_one({"sales_rep_id": rep["id"], "date": today})
+        if not existing:
+            outlets = await db.outlets.find({}, {"_id": 0, "id": 1}).to_list(4)
+            if outlets:
+                plan = BeatPlan(sales_rep_id=rep["id"], date=today, outlet_ids=[o["id"] for o in outlets])
+                await db.beat_plans.insert_one(plan.dict())
+
+    # Create indexes
+    await db.users.create_index("email", unique=True)
+    await db.products.create_index("sku", unique=True)
+
+@app.on_event("startup")
+async def startup_event():
+    await seed_data()
+
+# Include router
 app.include_router(api_router)
 
 app.add_middleware(
@@ -63,11 +495,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
 @app.on_event("shutdown")
