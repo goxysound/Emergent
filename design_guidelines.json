@@ -1,0 +1,98 @@
+{
+  "theme": "light",
+  "archetype": "4 (Swiss & High-Contrast)",
+  "colors": {
+    "background": "#FFFFFF",
+    "surface": "#F4F4F5",
+    "surface_elevated": "#FFFFFF",
+    "primary": "#0055FF",
+    "primary_hover": "#0044CC",
+    "text_primary": "#09090B",
+    "text_secondary": "#52525B",
+    "border": "#E4E4E7",
+    "success": "#10B981",
+    "warning": "#F59E0B",
+    "danger": "#EF4444"
+  },
+  "typography": {
+    "heading_font": "Manrope",
+    "body_font": "Work Sans",
+    "sizes": {
+      "h1": "36px",
+      "h2": "30px",
+      "h3": "24px",
+      "h4": "20px",
+      "body": "16px",
+      "small": "14px",
+      "tiny": "12px"
+    }
+  },
+  "spacing": {
+    "screen_padding": "16px",
+    "card_padding": "16px",
+    "gap_small": "8px",
+    "gap_medium": "16px",
+    "gap_large": "24px",
+    "border_radius": "8px",
+    "card_radius": "12px"
+  },
+  "components": {
+    "buttons": {
+      "style": "flat, rectangular with slight rounding (8px)",
+      "primary": "bg-[#0055FF] text-white",
+      "height": "48px (minimum for touch targets)"
+    },
+    "cards": {
+      "style": "clean, 1px border (#E4E4E7), shadow-sm, rounded-xl (12px)",
+      "background": "#FFFFFF"
+    },
+    "inputs": {
+      "style": "bordered, 48px height, solid background (#F4F4F5), rounded-lg (8px)"
+    }
+  },
+  "screens": {
+    "login": "White background, large geometric abstract image, clear email/password inputs, full-width primary button. Minimalist.",
+    "dashboard_sales_rep": "Greeting with avatar. 'Bento' style grid for Today's Stats (Revenue, Visits). Horizontal scroll for pending orders. Large 'Start Beat' or 'Check-in' CTA.",
+    "product_catalog": "Grid layout (2 columns) or List layout. Clean images, bold pricing, distinct stock indicator (green/red pill).",
+    "outlet_visits": "List of outlets with distance/GPS info. 'Check-in' button. Use maps optionally.",
+    "order_creation": "Step-by-step or bottom-sheet flow. Select products -> adjust quantities -> review cart -> submit.",
+    "analytics_dashboard": "Bar charts for targets vs achieved, clear metric cards. Dense but readable."
+  },
+  "media": {
+    "login_hero": {
+      "url": "https://static.prod-images.emergentagent.com/jobs/84941724-c01f-4f16-bbb6-7ec886d9ea91/images/cd00b806a98d39c9934fe4aed411af4ca036d572c919fdc900f7c43ac6bf3a76.png",
+      "description": "Abstract 3D route map for login screen background"
+    },
+    "products": [
+      {
+        "url": "https://images.unsplash.com/photo-1694101493127-eca6dfef5011?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1ODR8MHwxfHNlYXJjaHwyfHxwb3RhdG8lMjBjaGlwcyUyMGJhZ3xlbnwwfHx8fDE3NzgwNTIzMDJ8MA&ixlib=rb-4.1.0&q=85",
+        "name": "Potato Chips"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1696739696220-8d2e27465662?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjh8MHwxfHNlYXJjaHwyfHxzb2RhJTIwY2FuJTIwd2F0ZXIlMjBib3R0bGV8ZW58MHx8fHwxNzc4MDUyMzAyfDA&ixlib=rb-4.1.0&q=85",
+        "name": "Soda Can"
+      }
+    ],
+    "avatars": [
+      {
+        "url": "https://images.pexels.com/photos/31880922/pexels-photo-31880922.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "role": "Manager"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1623594675959-02360202d4d6?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjV8MHwxfHNlYXJjaHwyfHxwcm9mZXNzaW9uYWwlMjBwb3J0cmFpdCUyMHdvbWFufGVufDB8fHx8MTc3ODA1MjMwOHww&ixlib=rb-4.1.0&q=85",
+        "role": "Sales Rep"
+      }
+    ]
+  },
+  "instructions_to_main_agent": [
+    "Build a React Native Expo app.",
+    "Use 'lucide-react-native' for iconography.",
+    "Implement bottom tab navigation for main sections and stack navigation for deeper flows.",
+    "Strictly follow the color scheme emphasizing high contrast and readability for outdoor use.",
+    "Use Manrope for headings and Work Sans for body typography.",
+    "Assign 'data-testid' attributes (e.g., testID='login-button') to all interactive and key informational elements.",
+    "Do NOT use placeholder image services. Use ONLY the media URLs provided here.",
+    "Apply 'bento' grid-like designs for the dashboard metrics.",
+    "Buttons and touch targets must be at least 48px high for mobile usability."
+  ]
+}
