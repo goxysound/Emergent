@@ -42,6 +42,7 @@ export default function Login() {
         <Image
           source={{ uri: 'https://static.prod-images.emergentagent.com/jobs/84941724-c01f-4f16-bbb6-7ec886d9ea91/images/cd00b806a98d39c9934fe4aed411af4ca036d572c919fdc900f7c43ac6bf3a76.png' }}
           style={styles.hero}
+          resizeMode="cover"
         />
         <View style={styles.card}>
           <Text style={styles.brand} testID="login-brand">FMCG Field</Text>
@@ -91,7 +92,7 @@ export default function Login() {
 
 const styles = StyleSheet.create({
   scroll: { flexGrow: 1, justifyContent: 'center', padding: SPACING.md, backgroundColor: COLORS.background },
-  hero: { width: '100%', height: 180, borderRadius: RADIUS.lg, marginBottom: SPACING.lg, resizeMode: 'cover' },
+  hero: { width: '100%', height: 180, borderRadius: RADIUS.lg, marginBottom: SPACING.lg },
   card: { backgroundColor: COLORS.surfaceElevated, padding: SPACING.lg, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.border },
   brand: { fontSize: 14, fontWeight: '700', color: COLORS.primary, letterSpacing: 1.5, marginBottom: 8 },
   title: { fontSize: 28, fontWeight: '800', color: COLORS.textPrimary, marginBottom: 4 },
