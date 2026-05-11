@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, ActivityIndicator, Modal, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { api } from '../../src/api';
 import { COLORS, SPACING, RADIUS } from '../../src/theme';
 import { X, Plus, Minus, ShoppingCart, Check } from 'lucide-react-native';
@@ -10,6 +10,7 @@ type Item = { product_id: string; product_name: string; quantity: number; price:
 
 export default function NewOrder() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ outlet_id?: string }>();
   const [outlets, setOutlets] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [selectedOutlet, setSelectedOutlet] = useState<any>(null);
@@ -24,9 +25,13 @@ export default function NewOrder() {
       try {
         const o = await api.get('/outlets');
         setOutlets(o.data);
+        if (params.outlet_id) {
+          const pre = o.data.find((x: any) => x.id === params.outlet_id);
+          if (pre) setSelectedOutlet(pre);
+        }
       } finally { setLoading(false); }
     })();
-  }, []);
+  }, [params.outlet_id]);
 
   useEffect(() => {
     if (!selectedOutlet) { setProducts([]); return; }

@@ -139,6 +139,7 @@ class Outlet(BaseModel):
     longitude: float
     channel: str = "general_trade"  # general_trade, modern_trade, horeca
     catalog_ids: List[str] = []
+    company_id: Optional[str] = None
 
 class OutletCreate(BaseModel):
     name: str
@@ -149,6 +150,22 @@ class OutletCreate(BaseModel):
     longitude: float
     channel: str = "general_trade"
     catalog_ids: List[str] = []
+    company_id: Optional[str] = None
+
+class Company(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str
+    owner_name: str
+    contact_phone: str
+    headquarters: str
+    logo_url: Optional[str] = None
+
+class CompanyCreate(BaseModel):
+    name: str
+    owner_name: str
+    contact_phone: str
+    headquarters: str
+    logo_url: Optional[str] = None
 
 class OrderItem(BaseModel):
     product_id: str
@@ -295,6 +312,48 @@ async def assign_outlet_catalogs(outlet_id: str, body: AssignCatalogsRequest, us
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Outlet not found")
     return {"ok": True}
+
+@api_router.get("/outlets/{outlet_id}/orders", response_model=List[Order])
+async def list_outlet_orders(outlet_id: str, user: dict = Depends(get_current_user)):
+    query: dict = {"outlet_id": outlet_id}
+    if user["role"] == "sales_rep":
+        query["sales_rep_id"] = user["id"]
+    items = await db.orders.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
+    return items
+
+# ============ COMPANIES ============
+@api_router.get("/companies", response_model=List[Company])
+async def list_companies(user: dict = Depends(get_current_user)):
+    items = await db.companies.find({}, {"_id": 0}).to_list(1000)
+    return items
+
+@api_router.get("/companies/with-stores")
+async def list_companies_with_stores(user: dict = Depends(get_current_user)):
+    companies = await db.companies.find({}, {"_id": 0}).to_list(1000)
+    result = []
+    for c in companies:
+        stores = await db.outlets.find({"company_id": c["id"]}, {"_id": 0}).to_list(500)
+        result.append({**c, "stores": stores, "store_count": len(stores)})
+    # Also include unassigned outlets under a synthetic "Independent" group
+    orphans = await db.outlets.find({"$or": [{"company_id": None}, {"company_id": {"$exists": False}}]}, {"_id": 0}).to_list(500)
+    if orphans:
+        result.append({
+            "id": "_independent",
+            "name": "Independent Outlets",
+            "owner_name": "—",
+            "contact_phone": "—",
+            "headquarters": "—",
+            "logo_url": None,
+            "stores": orphans,
+            "store_count": len(orphans),
+        })
+    return result
+
+@api_router.post("/companies", response_model=Company)
+async def create_company(c: CompanyCreate, user: dict = Depends(require_roles("admin", "manager"))):
+    comp = Company(**c.dict())
+    await db.companies.insert_one(comp.dict())
+    return comp
 
 # ============ CATALOGS ============
 @api_router.get("/catalogs", response_model=List[Catalog])
@@ -587,6 +646,29 @@ async def seed_data():
     # Ensure existing docs without catalog_ids field get an empty list (idempotent)
     await db.products.update_many({"catalog_ids": {"$exists": False}}, {"$set": {"catalog_ids": []}})
     await db.outlets.update_many({"catalog_ids": {"$exists": False}}, {"$set": {"catalog_ids": []}})
+
+    # Companies (seed 4 + map existing outlets if not assigned)
+    if await db.companies.count_documents({}) == 0:
+        sample_companies = [
+            {"name": "ABC Retail Group", "owner_name": "Anil Bhatia", "contact_phone": "+91 9810000001", "headquarters": "MG Road, Bangalore"},
+            {"name": "Metro Stores Pvt Ltd", "owner_name": "Meera Iyer", "contact_phone": "+91 9810000002", "headquarters": "Indiranagar, Bangalore"},
+            {"name": "Sunrise Distributors", "owner_name": "Suresh Patel", "contact_phone": "+91 9810000003", "headquarters": "Koramangala, Bangalore"},
+            {"name": "Bharat Mart Holdings", "owner_name": "Bhavana Rao", "contact_phone": "+91 9810000004", "headquarters": "HSR Layout, Bangalore"},
+        ]
+        company_ids: List[str] = []
+        for c in sample_companies:
+            comp = Company(**c)
+            await db.companies.insert_one(comp.dict())
+            company_ids.append(comp.id)
+        # Distribute existing outlets across companies: 2 + 2 + 1 + 1
+        all_outlets = await db.outlets.find({}, {"_id": 0, "id": 1}).sort("name", 1).to_list(100)
+        plan = [(0, 2), (1, 2), (2, 1), (3, 1)]  # (company_index, count)
+        idx = 0
+        for ci, cnt in plan:
+            for _ in range(cnt):
+                if idx < len(all_outlets):
+                    await db.outlets.update_one({"id": all_outlets[idx]["id"]}, {"$set": {"company_id": company_ids[ci]}})
+                    idx += 1
 
     # Create indexes
     await db.users.create_index("email", unique=True)

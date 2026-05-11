@@ -1,0 +1,62 @@
+{
+  "summary": "Iteration 3 Companies→Stores hierarchy fully verified. Backend: 26/26 pytest cases passed in /app/backend/tests/test_companies_feature.py. Frontend: Companies tab shows '4 owners • 6 stores', first company auto-expanded, all 4 action buttons render per store, collapse/expand toggle works, Details + Past-Orders bottom-sheet modals open & close, Check-in fires POST /api/visits (200), Order action navigates to /order/new?outlet_id=… with outlet PRE-SELECTED and 8 products loaded immediately.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "DELETE /api/companies/{id}", "issue": "No DELETE endpoint for companies exists. Test data (POST /api/companies) cannot be cleaned via API; had to wipe TEST_ records via direct Mongo. Consider adding DELETE for admin role."},
+      {"endpoint": "POST /api/companies", "issue": "Returns 200 (not 201) on create — FastAPI default convention, not a bug."},
+      {"endpoint": "GET /api/companies/with-stores", "issue": "Synthetic '_independent' bucket appears only when orphan outlets exist; with full seed mapping all 6 outlets are assigned so bucket is hidden — verified."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "outlets/Companies", "issues": ["After admin/manager create test companies, they appear as cards with 0 stores and stay expanded UI-wise but show no children — purely cosmetic since users can't delete via UI."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_companies_feature.py",
+    "/app/test_reports/pytest/iter3_results.xml"
+  ],
+  "action_items": [
+    "Optional: add DELETE /api/companies/{id} (admin only) so test/admin cleanup is possible from API.",
+    "Optional: when Companies tab title shows count, exclude companies with store_count=0 from the 'owners' tally, or render an explicit '0 stores' empty hint inside the expanded section to avoid silent empty cards."
+  ],
+  "critical_code_review_comments": [
+    "server.py is now ~697 lines — at the 700-line threshold. Strongly recommend splitting into routers/ (auth, products, catalogs, outlets, companies, orders, analytics) before next iteration.",
+    "Companies seed correctly distributes outlets 2+2+1+1 via sorted name + index plan — deterministic and idempotent.",
+    "/api/companies/with-stores does N+1 reads (one outlets query per company); fine for 4 companies but should switch to a single aggregation lookup if companies grow.",
+    "outlets.tsx file renamed semantically to Companies screen but route key still 'outlets' — works because Tabs.Screen name still 'outlets'. Slight DX confusion; consider renaming file in a follow-up.",
+    "Frontend api.get('/companies/with-stores') has no try/catch around setCompanies — if API fails, screen will throw. Add error state.",
+    "/order/new pre-select works via useLocalSearchParams but only AFTER full /outlets fetch resolves; minor UX flicker. Acceptable.",
+    "All endpoints exclude Mongo _id via projection — no serialization issues observed."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_companies_feature.py (new)",
+    "/app/test_reports/pytest/iter3_results.xml (new)",
+    "/app/test_reports/iteration_3.json (new)"
+  ],
+  "success_rate": {"backend": "100% (26/26)", "frontend": "100% of requested flows verified"},
+  "seed_data_creation": "No manual seed. Startup seed_data() created 4 companies, mapped 6 outlets to them (BigBasket+Corner→ABC, FreshMart+Daily→Metro, QuickStop→Sunrise, Sharma→Bharat). After RBAC test ran, 2 TEST_ companies were wiped via direct Mongo so production state is clean: 4 companies, 6 outlets.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: EXPO_PUBLIC_BACKEND_URL=<url> pytest /app/backend/tests/test_companies_feature.py -v. Companies seed is one-time (idempotent only on empty collection). After running RBAC tests, manually `db.companies.delete_many({'name': {'$regex': '^TEST_'}})` to keep UI counter at '4 owners'. Frontend testIDs: companies-title, company-{id}, company-toggle-{id}, store-{id}, action-order/checkin/details/orders-{id}, close-details, close-past-orders. /order/new pre-select via outlet_id query param works; selector text becomes outlet.name and product list auto-loads.",
+  "verified_flows": [
+    "GET /api/companies → 4 companies for admin/manager/rep (200)",
+    "GET /api/companies/with-stores → 4 entries each with stores[] + store_count; counts = {ABC:2, Metro:2, Sunrise:1, Bharat:1}; total=6",
+    "Seed mapping exact: ABC→{BigBasket Hub, Corner Grocery}, Metro→{FreshMart, Daily Needs}, Sunrise→{Quick Stop Cafe}, Bharat→{Sharma Kirana}",
+    "GET /api/outlets → all 6 outlets have company_id != null",
+    "GET /api/outlets/{id}/orders → rep filtered to own orders, admin/manager see all; outlet_id filter correct",
+    "POST /api/companies: rep=403, admin=200, manager=200, persists via GET",
+    "Regression: auth/me, products, catalogs, outlet products, visits, attendance, beat-plan today, analytics summary, analytics team admin (200) + rep (403) all pass",
+    "Frontend Companies tab: title 'Companies', subtitle '4 owners • 6 stores' (after cleanup)",
+    "First company auto-expanded showing 2 stores; collapsing it hides stores; expanding next company shows its stores",
+    "Each store card has 4 action buttons with correct testIDs",
+    "Details modal opens with owner/phone/address/channel; close-details works",
+    "Past Orders modal opens; shows 'No past orders for this store' empty state OR list",
+    "Check-in tap → POST /api/visits 200 OK (verified in backend log)",
+    "Order tap → router.push to /order/new?outlet_id=<id>; useLocalSearchParams pre-selects outlet; 8 products auto-loaded for BigBasket Hub (Modern Trade)"
+  ]
+}
