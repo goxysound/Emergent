@@ -1,0 +1,63 @@
+{
+  "summary": "Iteration 2 multi-catalog feature fully verified. Backend: 20/20 pytest cases passed in /app/backend/tests/test_catalog_feature.py (new). Frontend: catalog grouping, chip filtering, search, outlet-scoped products in New Order, and order submission all working on mobile viewport 390x844 as rep@fmcg.com.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/catalogs", "issue": "Returns 200 (not 201) on create — spec said 'creates a new catalog', works correctly, FastAPI default. Not a bug, just a convention note."},
+      {"endpoint": "DELETE /api/catalogs/{id}", "issue": "Allowed for both admin AND manager. Spec said 'admin only OR manager' which is satisfied; flag for product confirmation if manager delete should be restricted."},
+      {"endpoint": "PATCH /api/catalogs/{id}/products & /api/outlets/{id}/catalogs", "issue": "Uses untyped {ok:true} response and Pydantic body — fine, but no idempotency check / no validation that product_ids exist."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "catalog", "issues": ["Filter chips row scrolls horizontally and 'HORECA' chip is partially clipped on a 390px viewport (visible after scroll). Acceptable but consider tightening padding."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_catalog_feature.py",
+    "/app/test_reports/pytest/iter2_results.xml"
+  ],
+  "action_items": [
+    "Optional: validate product_ids/catalog_ids existence in PATCH endpoints and return 400 for unknown ids.",
+    "Optional: restrict DELETE /api/catalogs/{id} to admin only if product owner intended so (currently admin+manager).",
+    "Optional: surface Place-Order success as in-screen toast in addition to native Alert (Alert.alert does not render text into DOM in web preview, making it harder for automated UI verification)."
+  ],
+  "critical_code_review_comments": [
+    "server.py is now ~615 lines — still single-file; recommend splitting into routers/ (auth, catalog, orders, analytics) before next iteration to stay <700 LOC per file.",
+    "Catalog deletion correctly cascades $pull on products & outlets — good defensive cleanup.",
+    "GET /api/outlets/{id}/products short-circuits with [] when catalog_ids empty — correct.",
+    "Premium SKU classification (BIS002, CHO001) is hard-coded inside seed_data; consider moving to a config map if more tiers come.",
+    "All endpoints exclude Mongo _id via projection — no serialization issues observed."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_catalog_feature.py (new)",
+    "/app/test_reports/pytest/iter2_results.xml (new)",
+    "/app/test_reports/iteration_2.json (new)"
+  ],
+  "success_rate": {"backend": "100% (20/20)", "frontend": "100% of requested flows verified"},
+  "seed_data_creation": "No manual seeding; backend's startup seed_data() created 3 catalogs and migrated existing 8 products + 6 outlets with catalog_ids. Verified via DB-backed GETs.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run pytest with EXPO_PUBLIC_BACKEND_URL exported. Test file: /app/backend/tests/test_catalog_feature.py. Frontend rep login: rep@fmcg.com / rep12345. Premium SKUs (BIS002 Oreo, CHO001 Dairy Milk Silk) live in Modern Trade + HORECA only. Outlet→catalog→products endpoint: GET /api/outlets/{id}/products. Catalog tab testIDs: catalog-title, catalog-search, cat-chip-<id|all>, section-<catalogId>, product-<sku>. New Order testIDs: select-outlet, pick-outlet-<id>, prod-<sku>, add-<sku>, inc-/dec-<sku>, submit-order. Order success arrives as native Alert; use backend log POST /api/orders 200 OK for verification.",
+  "verified_flows": [
+    "GET /api/catalogs returns 3 seeded catalogs (General Trade, Modern Trade, HORECA) for all roles",
+    "Outlets have catalog_ids matching their channel (Sharma Kirana→GT, FreshMart→MT, Quick Stop Cafe→HORECA)",
+    "Products have catalog_ids; BIS002 & CHO001 only in MT+HORECA, others in all 3",
+    "GET /api/outlets/{Sharma}/products returns 6 SKUs without Oreo/Silk; FreshMart and HORECA outlets return 8",
+    "POST /api/catalogs: rep=403, admin=200, manager=200; created cat persists in GET",
+    "PATCH /api/catalogs/{id}/products replaces assignments (verified via GET /products)",
+    "PATCH /api/outlets/{id}/catalogs replaces catalog_ids (verified via GET /outlets)",
+    "DELETE /api/catalogs/{id} returns 200, removes catalog from /catalogs list AND pulls catalog_id from all products & outlets; rep=403",
+    "Regression: products, outlets, orders create, beat-plan, analytics summary all still 200",
+    "Frontend Catalog tab: title 'Catalogs', 4 chips with counts (All 8, GT 6, MT 8, HORECA 8), 3 sections rendered under 'All'",
+    "Tapping Modern Trade chip filters to single MT section; Oreo BIS002 visible",
+    "Search 'Oreo' filters list to BIS002 only",
+    "New Order shows 'Select an outlet first…' empty hint before outlet selection",
+    "Picking Sharma Kirana → exactly 6 products listed, no premium SKUs",
+    "Switching to FreshMart → 8 products including BIS002 Oreo & CHO001 Dairy Milk Silk",
+    "Place Order submit returns 200 (backend log) and clears form"
+  ]
+}

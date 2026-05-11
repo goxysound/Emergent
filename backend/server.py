@@ -100,6 +100,7 @@ class Product(BaseModel):
     stock: int
     image_url: Optional[str] = None
     description: Optional[str] = None
+    catalog_ids: List[str] = []
 
 class ProductCreate(BaseModel):
     sku: str
@@ -109,6 +110,24 @@ class ProductCreate(BaseModel):
     stock: int
     image_url: Optional[str] = None
     description: Optional[str] = None
+    catalog_ids: List[str] = []
+
+class Catalog(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str
+    channel: str  # general_trade, modern_trade, horeca, custom
+    description: Optional[str] = None
+
+class CatalogCreate(BaseModel):
+    name: str
+    channel: str
+    description: Optional[str] = None
+
+class AssignProductsRequest(BaseModel):
+    product_ids: List[str]
+
+class AssignCatalogsRequest(BaseModel):
+    catalog_ids: List[str]
 
 class Outlet(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -119,6 +138,7 @@ class Outlet(BaseModel):
     latitude: float
     longitude: float
     channel: str = "general_trade"  # general_trade, modern_trade, horeca
+    catalog_ids: List[str] = []
 
 class OutletCreate(BaseModel):
     name: str
@@ -128,6 +148,7 @@ class OutletCreate(BaseModel):
     latitude: float
     longitude: float
     channel: str = "general_trade"
+    catalog_ids: List[str] = []
 
 class OrderItem(BaseModel):
     product_id: str
@@ -254,6 +275,62 @@ async def create_outlet(o: OutletCreate, user: dict = Depends(require_roles("adm
     outlet = Outlet(**o.dict())
     await db.outlets.insert_one(outlet.dict())
     return outlet
+
+@api_router.get("/outlets/{outlet_id}/products", response_model=List[Product])
+async def list_outlet_products(outlet_id: str, user: dict = Depends(get_current_user)):
+    outlet = await db.outlets.find_one({"id": outlet_id}, {"_id": 0})
+    if not outlet:
+        raise HTTPException(status_code=404, detail="Outlet not found")
+    cat_ids = outlet.get("catalog_ids", []) or []
+    if not cat_ids:
+        return []
+    items = await db.products.find(
+        {"catalog_ids": {"$in": cat_ids}}, {"_id": 0}
+    ).to_list(1000)
+    return items
+
+@api_router.patch("/outlets/{outlet_id}/catalogs")
+async def assign_outlet_catalogs(outlet_id: str, body: AssignCatalogsRequest, user: dict = Depends(require_roles("admin", "manager"))):
+    result = await db.outlets.update_one({"id": outlet_id}, {"$set": {"catalog_ids": body.catalog_ids}})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Outlet not found")
+    return {"ok": True}
+
+# ============ CATALOGS ============
+@api_router.get("/catalogs", response_model=List[Catalog])
+async def list_catalogs(user: dict = Depends(get_current_user)):
+    items = await db.catalogs.find({}, {"_id": 0}).to_list(1000)
+    return items
+
+@api_router.post("/catalogs", response_model=Catalog)
+async def create_catalog(c: CatalogCreate, user: dict = Depends(require_roles("admin", "manager"))):
+    cat = Catalog(**c.dict())
+    await db.catalogs.insert_one(cat.dict())
+    return cat
+
+@api_router.delete("/catalogs/{catalog_id}")
+async def delete_catalog(catalog_id: str, user: dict = Depends(require_roles("admin", "manager"))):
+    result = await db.catalogs.delete_one({"id": catalog_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Not found")
+    # Detach from products/outlets
+    await db.products.update_many({}, {"$pull": {"catalog_ids": catalog_id}})
+    await db.outlets.update_many({}, {"$pull": {"catalog_ids": catalog_id}})
+    return {"ok": True}
+
+@api_router.patch("/catalogs/{catalog_id}/products")
+async def assign_catalog_products(catalog_id: str, body: AssignProductsRequest, user: dict = Depends(require_roles("admin", "manager"))):
+    cat = await db.catalogs.find_one({"id": catalog_id})
+    if not cat:
+        raise HTTPException(status_code=404, detail="Catalog not found")
+    # Remove this catalog from all products first
+    await db.products.update_many({}, {"$pull": {"catalog_ids": catalog_id}})
+    # Add to selected products
+    await db.products.update_many(
+        {"id": {"$in": body.product_ids}},
+        {"$addToSet": {"catalog_ids": catalog_id}}
+    )
+    return {"ok": True}
 
 # ============ ORDERS ============
 @api_router.get("/orders", response_model=List[Order])
@@ -475,6 +552,41 @@ async def seed_data():
             if outlets:
                 plan = BeatPlan(sales_rep_id=rep["id"], date=today, outlet_ids=[o["id"] for o in outlets])
                 await db.beat_plans.insert_one(plan.dict())
+
+    # Catalogs (seed defaults if empty) + migrate existing products/outlets
+    if await db.catalogs.count_documents({}) == 0:
+        default_catalogs = [
+            {"name": "General Trade", "channel": "general_trade", "description": "Kirana stores, mom-and-pop shops"},
+            {"name": "Modern Trade", "channel": "modern_trade", "description": "Supermarkets, hypermarkets, chains"},
+            {"name": "HORECA", "channel": "horeca", "description": "Hotels, restaurants, cafes"},
+        ]
+        cat_by_channel = {}
+        for c in default_catalogs:
+            cat = Catalog(**c)
+            await db.catalogs.insert_one(cat.dict())
+            cat_by_channel[c["channel"]] = cat.id
+
+        # Migrate outlets: assign catalog matching their channel
+        async for outlet in db.outlets.find({}):
+            cid = cat_by_channel.get(outlet.get("channel", "general_trade"))
+            if cid:
+                await db.outlets.update_one({"id": outlet["id"]}, {"$set": {"catalog_ids": [cid]}})
+
+        # Migrate products: assign catalogs by category (premium → MT+HORECA only)
+        gt = cat_by_channel.get("general_trade")
+        mt = cat_by_channel.get("modern_trade")
+        hr = cat_by_channel.get("horeca")
+        premium_skus = {"BIS002", "CHO001"}  # Oreo, Dairy Milk Silk → premium tier
+        async for prod in db.products.find({}):
+            if prod["sku"] in premium_skus:
+                cids = [mt, hr]
+            else:
+                cids = [gt, mt, hr]
+            await db.products.update_one({"id": prod["id"]}, {"$set": {"catalog_ids": cids}})
+
+    # Ensure existing docs without catalog_ids field get an empty list (idempotent)
+    await db.products.update_many({"catalog_ids": {"$exists": False}}, {"$set": {"catalog_ids": []}})
+    await db.outlets.update_many({"catalog_ids": {"$exists": False}}, {"$set": {"catalog_ids": []}})
 
     # Create indexes
     await db.users.create_index("email", unique=True)

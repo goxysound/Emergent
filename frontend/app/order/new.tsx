@@ -15,18 +15,36 @@ export default function NewOrder() {
   const [selectedOutlet, setSelectedOutlet] = useState<any>(null);
   const [cart, setCart] = useState<Record<string, Item>>({});
   const [loading, setLoading] = useState(true);
+  const [productsLoading, setProductsLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showOutletPicker, setShowOutletPicker] = useState(false);
 
   useEffect(() => {
     (async () => {
       try {
-        const [o, p] = await Promise.all([api.get('/outlets'), api.get('/products')]);
+        const o = await api.get('/outlets');
         setOutlets(o.data);
-        setProducts(p.data);
       } finally { setLoading(false); }
     })();
   }, []);
+
+  useEffect(() => {
+    if (!selectedOutlet) { setProducts([]); return; }
+    (async () => {
+      setProductsLoading(true);
+      try {
+        const { data } = await api.get(`/outlets/${selectedOutlet.id}/products`);
+        setProducts(data);
+        // Drop any cart items not in the new outlet's catalog
+        setCart(prev => {
+          const allowed = new Set(data.map((p: any) => p.id));
+          const next: Record<string, Item> = {};
+          Object.entries(prev).forEach(([k, v]) => { if (allowed.has(k)) next[k] = v; });
+          return next;
+        });
+      } finally { setProductsLoading(false); }
+    })();
+  }, [selectedOutlet]);
 
   const addItem = (p: any) => {
     setCart(prev => ({
@@ -86,7 +104,17 @@ export default function NewOrder() {
         </TouchableOpacity>
 
         <Text style={[styles.label, { marginTop: SPACING.md }]}>PRODUCTS</Text>
-        {products.map(p => {
+        {!selectedOutlet ? (
+          <View style={styles.emptyProducts}>
+            <Text style={styles.emptyProductsText}>Select an outlet first to see available products from its assigned catalogs.</Text>
+          </View>
+        ) : productsLoading ? (
+          <ActivityIndicator color={COLORS.primary} style={{ marginTop: 20 }} />
+        ) : products.length === 0 ? (
+          <View style={styles.emptyProducts}>
+            <Text style={styles.emptyProductsText}>No catalogs assigned to this outlet yet.</Text>
+          </View>
+        ) : products.map(p => {
           const qty = cart[p.id]?.quantity || 0;
           return (
             <View key={p.id} style={styles.pRow} testID={`prod-${p.sku}`}>
@@ -162,6 +190,8 @@ const styles = StyleSheet.create({
   label: { fontSize: 11, fontWeight: '700', color: COLORS.textSecondary, letterSpacing: 1, marginBottom: 8 },
   outletSelector: { height: 52, backgroundColor: COLORS.surface, borderRadius: RADIUS.md, paddingHorizontal: 14, justifyContent: 'center', borderWidth: 1, borderColor: COLORS.border },
   outletSelText: { fontSize: 15, color: COLORS.textPrimary, fontWeight: '600' },
+  emptyProducts: { padding: 24, borderRadius: RADIUS.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', marginTop: 4 },
+  emptyProductsText: { fontSize: 13, color: COLORS.textSecondary, textAlign: 'center' },
   pRow: { flexDirection: 'row', alignItems: 'center', padding: 12, backgroundColor: COLORS.surfaceElevated, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, marginBottom: 8 },
   pName: { fontSize: 14, fontWeight: '700', color: COLORS.textPrimary },
   pMeta: { fontSize: 12, color: COLORS.textSecondary, marginTop: 2 },
