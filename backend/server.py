@@ -355,6 +355,15 @@ async def create_company(c: CompanyCreate, user: dict = Depends(require_roles("a
     await db.companies.insert_one(comp.dict())
     return comp
 
+@api_router.delete("/companies/{company_id}")
+async def delete_company(company_id: str, user: dict = Depends(require_roles("admin"))):
+    result = await db.companies.delete_one({"id": company_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Not found")
+    # Detach stores from this company
+    await db.outlets.update_many({"company_id": company_id}, {"$set": {"company_id": None}})
+    return {"ok": True}
+
 # ============ CATALOGS ============
 @api_router.get("/catalogs", response_model=List[Catalog])
 async def list_catalogs(user: dict = Depends(get_current_user)):
