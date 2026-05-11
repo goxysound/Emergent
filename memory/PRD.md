@@ -23,10 +23,11 @@ A mobile-first field sales app for FMCG (Fast Moving Consumer Goods) sales teams
 - **Frontend**: React Native (Expo SDK 54) + Expo Router + AsyncStorage + axios + expo-location + lucide-react-native
 
 ## API Surface
-`/api/auth/{login,register,me}`, `/api/products`, `/api/outlets`, `/api/orders` (+status PATCH), `/api/visits`, `/api/attendance`, `/api/beat-plan/today`, `/api/analytics/{summary,team}`, `/api/users`
+`/api/auth/{login,register,me}`, `/api/products`, `/api/catalogs` (+`/{id}/products` PATCH, +DELETE), `/api/outlets` (+`/{id}/products` GET, +`/{id}/catalogs` PATCH), `/api/orders` (+status PATCH), `/api/visits`, `/api/attendance`, `/api/beat-plan/today`, `/api/analytics/{summary,team}`, `/api/users`
 
 ## Seed Data
 - 3 users (admin/manager/rep) — see `/app/memory/test_credentials.md`
-- 8 products across Snacks / Beverages / Biscuits / Chocolate
-- 6 Bangalore outlets across general_trade / modern_trade / horeca
+- 3 catalogs by channel: General Trade, Modern Trade, HORECA
+- 8 products across Snacks / Beverages / Biscuits / Chocolate. Premium SKUs (Oreo, Dairy Milk Silk) → Modern Trade + HORECA only; others → all 3 catalogs.
+- 6 Bangalore outlets, each pre-assigned to the catalog matching its channel
 - Beat plan preseeded for rep@fmcg.com (4 outlets today)
