@@ -81,7 +81,7 @@ export default function Orders() {
                 {item.items.length > 3 && <Text style={styles.itemLine}>+{item.items.length - 3} more</Text>}
               </View>
               <View style={styles.row2}>
-                <Text style={styles.total}>₹{item.total.toLocaleString('en-IN')}</Text>
+                <Text style={styles.total}>{item.total.toLocaleString('en-IN')}</Text>
                 {canApprove && item.status === 'pending' && (
                   <View style={{ flexDirection: 'row', gap: 6 }}>
                     <TouchableOpacity style={[styles.actBtn, { backgroundColor: COLORS.success }]} onPress={() => updateStatus(item.id, 'approved')} testID={`approve-${item.id}`}>

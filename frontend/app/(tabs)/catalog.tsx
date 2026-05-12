@@ -111,7 +111,7 @@ export default function Catalog() {
               <Text style={styles.pcat}>{item.category} • {item.sku}</Text>
               <Text style={styles.pname} numberOfLines={2}>{item.name}</Text>
               <View style={styles.prow}>
-                <Text style={styles.pprice}>₹{item.price}</Text>
+                <Text style={styles.pprice}>{item.price}</Text>
                 <View style={[styles.stockPill, { backgroundColor: item.stock > 50 ? '#D1FAE5' : item.stock > 0 ? '#FEF3C7' : '#FEE2E2' }]}>
                   <Text style={[styles.stockText, { color: item.stock > 50 ? COLORS.success : item.stock > 0 ? COLORS.warning : COLORS.danger }]}>
                     {item.stock > 0 ? `${item.stock} in stock` : 'Out'}

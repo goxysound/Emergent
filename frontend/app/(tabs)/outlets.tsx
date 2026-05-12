@@ -250,7 +250,7 @@ export default function CompaniesScreen() {
                       <Text style={styles.orderItems} numberOfLines={1}>{item.items.length} items • by {item.sales_rep_name}</Text>
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={styles.orderTotal}>₹{item.total.toLocaleString('en-IN')}</Text>
+                      <Text style={styles.orderTotal}>{item.total.toLocaleString('en-IN')}</Text>
                       <Text style={[styles.orderStatus, item.status === 'approved' && { color: COLORS.success }, item.status === 'rejected' && { color: COLORS.danger }]}>{item.status}</Text>
                     </View>
                   </View>
@@ -290,7 +290,7 @@ const styles = StyleSheet.create({
   channelPill: { backgroundColor: '#EEF2FF', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 4 },
   channelText: { fontSize: 9, color: COLORS.primary, fontWeight: '700' },
   actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 },
-  action: { flexBasis: '32%', flexGrow: 1, minHeight: 44, paddingVertical: 6, borderRadius: RADIUS.sm, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.border, gap: 2 },
+  action: { flexBasis: '32%', flexGrow: 1, minHeight: 48, paddingVertical: 8, borderRadius: RADIUS.sm, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.border, gap: 2 },
   actionText: { fontSize: 11, fontWeight: '700', color: COLORS.textPrimary },
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
   modalCard: { backgroundColor: COLORS.background, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '90%' },

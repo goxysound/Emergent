@@ -125,7 +125,7 @@ export default function NewOrder() {
             <View key={p.id} style={styles.pRow} testID={`prod-${p.sku}`}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.pName}>{p.name}</Text>
-                <Text style={styles.pMeta}>{p.sku} • ₹{p.price}</Text>
+                <Text style={styles.pMeta}>{p.sku} • {p.price}</Text>
               </View>
               {qty === 0 ? (
                 <TouchableOpacity style={styles.addBtn} onPress={() => addItem(p)} testID={`add-${p.sku}`}>
@@ -148,7 +148,7 @@ export default function NewOrder() {
         <View style={styles.summaryRow}>
           <ShoppingCart color={COLORS.textPrimary} size={18} />
           <Text style={styles.summaryText}>{items.length} items</Text>
-          <Text style={styles.summaryTotal}>₹{total.toLocaleString('en-IN')}</Text>
+          <Text style={styles.summaryTotal}>{total.toLocaleString('en-IN')}</Text>
         </View>
         <TouchableOpacity style={[styles.submitBtn, submitting && { opacity: 0.6 }]} onPress={submit} disabled={submitting} testID="submit-order">
           <Check color="#fff" size={18} />

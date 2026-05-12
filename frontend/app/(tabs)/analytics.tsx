@@ -39,7 +39,7 @@ export default function Analytics() {
           <View style={styles.kpi}>
             <TrendingUp color={COLORS.primary} size={20} />
             <Text style={styles.kpiLabel}>Revenue</Text>
-            <Text style={styles.kpiValue}>₹{(summary?.total_revenue || 0).toLocaleString('en-IN')}</Text>
+            <Text style={styles.kpiValue}>{(summary?.total_revenue || 0).toLocaleString('en-IN')}</Text>
           </View>
           <View style={styles.kpi}>
             <Award color={COLORS.success} size={20} />
@@ -58,7 +58,7 @@ export default function Analytics() {
               <View style={styles.barTrack}>
                 <View style={[styles.barFill, { width: `${(p.revenue / maxProductRev) * 100}%` }]} />
               </View>
-              <Text style={styles.barValue}>₹{p.revenue.toLocaleString('en-IN')}</Text>
+              <Text style={styles.barValue}>{p.revenue.toLocaleString('en-IN')}</Text>
             </View>
           ))
         )}
@@ -79,7 +79,7 @@ export default function Analytics() {
                       <View style={[styles.barFill, { width: `${(r.revenue / maxTeamRev) * 100}%` }]} />
                     </View>
                   </View>
-                  <Text style={styles.trev}>₹{r.revenue.toLocaleString('en-IN')}</Text>
+                  <Text style={styles.trev}>{r.revenue.toLocaleString('en-IN')}</Text>
                 </View>
               ))
             )}

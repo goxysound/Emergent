@@ -149,11 +149,11 @@ export default function Dashboard() {
           <View style={[styles.cell, styles.cellLarge, { backgroundColor: COLORS.primary }]}>
             <TrendingUp color="#fff" size={20} />
             <Text style={[styles.cellLabel, { color: '#cbd5ff' }]}>Revenue</Text>
-            <Text style={[styles.cellValue, { color: '#fff' }]} testID="stat-revenue">₹{(summary.total_revenue || 0).toLocaleString('en-IN')}</Text>
+            <Text style={[styles.cellValue, { color: '#fff' }]} testID="stat-revenue">{(summary.total_revenue || 0).toLocaleString('en-IN')}</Text>
             <View style={styles.progressBar}>
               <View style={[styles.progressFill, { width: `${summary.achievement_pct}%` }]} />
             </View>
-            <Text style={styles.progressText}>{summary.achievement_pct}% of ₹{summary.target.toLocaleString('en-IN')} target</Text>
+            <Text style={styles.progressText}>{summary.achievement_pct}% of {summary.target.toLocaleString('en-IN')} target</Text>
           </View>
           <View style={styles.cell}><Truck color={COLORS.primary} size={20} /><Text style={styles.cellLabel}>Orders</Text><Text style={styles.cellValue} testID="stat-orders">{summary.total_orders}</Text></View>
           <View style={styles.cell}><Clock color={COLORS.warning} size={20} /><Text style={styles.cellLabel}>Pending</Text><Text style={styles.cellValue}>{summary.pending_orders}</Text></View>
@@ -297,7 +297,7 @@ export default function Dashboard() {
                       <Text style={styles.orderItems} numberOfLines={1}>{item.items.length} items • by {item.sales_rep_name}</Text>
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={styles.orderTotal}>₹{item.total.toLocaleString('en-IN')}</Text>
+                      <Text style={styles.orderTotal}>{item.total.toLocaleString('en-IN')}</Text>
                       <Text style={[styles.orderStatus, item.status === 'approved' && { color: COLORS.success }, item.status === 'rejected' && { color: COLORS.danger }]}>{item.status}</Text>
                     </View>
                   </View>
@@ -351,7 +351,7 @@ const styles = StyleSheet.create({
   channelPill: { backgroundColor: '#EEF2FF', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
   channelText: { fontSize: 9, color: COLORS.primary, fontWeight: '700' },
   actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  action: { flexBasis: '32%', flexGrow: 1, minHeight: 44, paddingVertical: 6, borderRadius: RADIUS.sm, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.border, gap: 2, flexDirection: 'column' },
+  action: { flexBasis: '32%', flexGrow: 1, minHeight: 48, paddingVertical: 8, borderRadius: RADIUS.sm, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.border, gap: 2, flexDirection: 'column' },
   actionText: { fontSize: 10, fontWeight: '700', color: COLORS.textPrimary },
   cta: { marginTop: SPACING.lg, height: 52, backgroundColor: COLORS.primary, borderRadius: RADIUS.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   ctaText: { color: '#fff', fontSize: 16, fontWeight: '700' },
