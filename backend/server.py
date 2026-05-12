@@ -219,6 +219,21 @@ class AttendanceCreate(BaseModel):
     latitude: float
     longitude: float
 
+class PlanogramCheck(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    outlet_id: str
+    outlet_name: str
+    sales_rep_id: str
+    sales_rep_name: str
+    score: str  # "good", "needs_improvement", "poor"
+    notes: Optional[str] = None
+    checked_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class PlanogramCheckCreate(BaseModel):
+    outlet_id: str
+    score: str
+    notes: Optional[str] = None
+
 class BeatPlan(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     sales_rep_id: str
@@ -454,6 +469,30 @@ async def create_visit(req: VisitCreate, user: dict = Depends(get_current_user))
     )
     await db.visits.insert_one(visit.dict())
     return visit
+
+# ============ PLANOGRAM CHECKS ============
+@api_router.post("/planogram-checks", response_model=PlanogramCheck)
+async def create_planogram_check(req: PlanogramCheckCreate, user: dict = Depends(get_current_user)):
+    if req.score not in ["good", "needs_improvement", "poor"]:
+        raise HTTPException(status_code=400, detail="Invalid score")
+    outlet = await db.outlets.find_one({"id": req.outlet_id}, {"_id": 0})
+    if not outlet:
+        raise HTTPException(status_code=404, detail="Outlet not found")
+    chk = PlanogramCheck(
+        outlet_id=outlet["id"], outlet_name=outlet["name"],
+        sales_rep_id=user["id"], sales_rep_name=user["name"],
+        score=req.score, notes=req.notes,
+    )
+    await db.planogram_checks.insert_one(chk.dict())
+    return chk
+
+@api_router.get("/outlets/{outlet_id}/planogram-checks", response_model=List[PlanogramCheck])
+async def list_outlet_planogram_checks(outlet_id: str, user: dict = Depends(get_current_user)):
+    query: dict = {"outlet_id": outlet_id}
+    if user["role"] == "sales_rep":
+        query["sales_rep_id"] = user["id"]
+    items = await db.planogram_checks.find(query, {"_id": 0}).sort("checked_at", -1).to_list(200)
+    return items
 
 # ============ ATTENDANCE ============
 @api_router.get("/attendance", response_model=List[Attendance])

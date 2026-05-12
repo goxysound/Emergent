@@ -1,11 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator, Modal, FlatList, RefreshControl } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator, Modal, FlatList, RefreshControl, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import * as Location from 'expo-location';
 import { api } from '../../src/api';
 import { COLORS, SPACING, RADIUS } from '../../src/theme';
-import { Building2, ChevronDown, ChevronRight, Store, MapPin, Phone, ShoppingCart, CheckCircle2, Info, Receipt, X } from 'lucide-react-native';
+import { Building2, ChevronDown, ChevronRight, Store, MapPin, Phone, ShoppingCart, CheckCircle2, Info, Receipt, X, Search, ClipboardCheck } from 'lucide-react-native';
+import HighlightText from '../../src/HighlightText';
+import PlanogramModal from '../../src/PlanogramModal';
 
 type Outlet = { id: string; name: string; owner_name: string; phone: string; address: string; channel: string; latitude: number; longitude: number; catalog_ids: string[]; company_id?: string | null };
 type Company = { id: string; name: string; owner_name: string; contact_phone: string; headquarters: string; stores: Outlet[]; store_count: number };
@@ -21,6 +23,8 @@ export default function CompaniesScreen() {
   const [pastOrdersStore, setPastOrdersStore] = useState<Outlet | null>(null);
   const [pastOrders, setPastOrders] = useState<any[]>([]);
   const [pastOrdersLoading, setPastOrdersLoading] = useState(false);
+  const [query, setQuery] = useState('');
+  const [planogramStore, setPlanogramStore] = useState<Outlet | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -72,25 +76,65 @@ export default function CompaniesScreen() {
   if (loading) return <SafeAreaView style={styles.loader}><ActivityIndicator color={COLORS.primary} size="large" /></SafeAreaView>;
 
   const totalStores = companies.reduce((s, c) => s + c.store_count, 0);
+  const q = query.trim().toLowerCase();
+  const filteredCompanies: Company[] = q
+    ? companies
+        .map(c => {
+          const companyHit = c.name.toLowerCase().includes(q) || c.owner_name?.toLowerCase().includes(q);
+          const matched = c.stores.filter(s => s.name.toLowerCase().includes(q) || s.address.toLowerCase().includes(q));
+          if (companyHit) return { ...c, stores: c.stores, store_count: c.stores.length };
+          if (matched.length) return { ...c, stores: matched, store_count: matched.length };
+          return null;
+        })
+        .filter((c): c is Company => c !== null)
+    : companies;
+  const isSearching = q.length > 0;
+  const totalMatchedStores = filteredCompanies.reduce((s, c) => s + c.store_count, 0);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={{ padding: SPACING.md, paddingBottom: 4 }}>
         <Text style={styles.title} testID="companies-title">Companies</Text>
-        <Text style={styles.subtitle}>{companies.length} owners • {totalStores} stores</Text>
+        <Text style={styles.subtitle}>
+          {isSearching
+            ? `${filteredCompanies.length} of ${companies.length} • ${totalMatchedStores} stores`
+            : `${companies.length} owners • ${totalStores} stores`}
+        </Text>
+        <View style={styles.searchBox}>
+          <Search color={COLORS.textSecondary} size={18} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search company or store..."
+            placeholderTextColor="#A1A1AA"
+            value={query}
+            onChangeText={setQuery}
+            testID="companies-search"
+          />
+          {query.length > 0 && (
+            <TouchableOpacity onPress={() => setQuery('')} testID="companies-search-clear">
+              <X color={COLORS.textSecondary} size={16} />
+            </TouchableOpacity>
+          )}
+        </View>
       </View>
       <ScrollView
         contentContainerStyle={{ padding: SPACING.md, paddingBottom: 40, gap: 10 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}
       >
-        {companies.map(company => {
-          const open = !!expanded[company.id];
+        {filteredCompanies.length === 0 ? (
+          <View style={styles.emptySearch}>
+            <Text style={styles.emptySearchText}>
+              {isSearching ? `No matches for "${query}"` : 'No companies yet'}
+            </Text>
+          </View>
+        ) : filteredCompanies.map(company => {
+          const open = isSearching || !!expanded[company.id];
           return (
             <View key={company.id} style={styles.companyCard} testID={`company-${company.id}`}>
               <TouchableOpacity style={styles.companyHeader} onPress={() => toggle(company.id)} testID={`company-toggle-${company.id}`}>
                 <View style={styles.companyIcon}><Building2 color={COLORS.primary} size={20} /></View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.companyName}>{company.name}</Text>
+                  <HighlightText text={company.name} query={query} style={styles.companyName} />
                   <Text style={styles.companyMeta}>{company.owner_name} • {company.store_count} {company.store_count === 1 ? 'store' : 'stores'}</Text>
                 </View>
                 {open ? <ChevronDown color={COLORS.textSecondary} size={20} /> : <ChevronRight color={COLORS.textSecondary} size={20} />}
@@ -103,8 +147,8 @@ export default function CompaniesScreen() {
                       <View style={styles.storeTop}>
                         <View style={styles.storeIcon}><Store color={COLORS.primary} size={16} /></View>
                         <View style={{ flex: 1 }}>
-                          <Text style={styles.storeName}>{store.name}</Text>
-                          <Text style={styles.storeMeta} numberOfLines={1}>{store.address}</Text>
+                          <HighlightText text={store.name} query={query} style={styles.storeName} />
+                          <HighlightText text={store.address} query={query} style={styles.storeMeta} numberOfLines={1} />
                         </View>
                         <View style={styles.channelPill}><Text style={styles.channelText}>{store.channel.replace('_', ' ')}</Text></View>
                       </View>
@@ -126,6 +170,14 @@ export default function CompaniesScreen() {
                         >
                           <CheckCircle2 color={COLORS.success} size={16} />
                           <Text style={styles.actionText}>{checkingId === store.id ? '…' : 'Check-in'}</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.action}
+                          onPress={() => setPlanogramStore(store)}
+                          testID={`action-planogram-${store.id}`}
+                        >
+                          <ClipboardCheck color={COLORS.primary} size={16} />
+                          <Text style={styles.actionText}>Planogram</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
                           style={styles.action}
@@ -209,6 +261,8 @@ export default function CompaniesScreen() {
           </View>
         </View>
       </Modal>
+
+      <PlanogramModal visible={!!planogramStore} store={planogramStore} onClose={() => setPlanogramStore(null)} />
     </SafeAreaView>
   );
 }
@@ -218,6 +272,10 @@ const styles = StyleSheet.create({
   loader: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: COLORS.background },
   title: { fontSize: 24, fontWeight: '800', color: COLORS.textPrimary },
   subtitle: { fontSize: 12, color: COLORS.textSecondary, marginTop: 2, marginBottom: SPACING.sm },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLORS.surface, borderRadius: RADIUS.md, paddingHorizontal: 12, height: 44, borderWidth: 1, borderColor: COLORS.border },
+  searchInput: { flex: 1, color: COLORS.textPrimary, fontSize: 14 },
+  emptySearch: { padding: 24, alignItems: 'center', backgroundColor: COLORS.surface, borderRadius: RADIUS.md },
+  emptySearchText: { color: COLORS.textSecondary },
   companyCard: { backgroundColor: COLORS.surfaceElevated, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, overflow: 'hidden' },
   companyHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: SPACING.md },
   companyIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#EEF2FF', alignItems: 'center', justifyContent: 'center' },
@@ -231,8 +289,8 @@ const styles = StyleSheet.create({
   storeMeta: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
   channelPill: { backgroundColor: '#EEF2FF', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 4 },
   channelText: { fontSize: 9, color: COLORS.primary, fontWeight: '700' },
-  actionsRow: { flexDirection: 'row', gap: 6, marginTop: 4 },
-  action: { flex: 1, paddingVertical: 8, borderRadius: RADIUS.sm, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.border, gap: 4 },
+  actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 },
+  action: { flexBasis: '32%', flexGrow: 1, minHeight: 44, paddingVertical: 6, borderRadius: RADIUS.sm, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.border, gap: 2 },
   actionText: { fontSize: 11, fontWeight: '700', color: COLORS.textPrimary },
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
   modalCard: { backgroundColor: COLORS.background, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '90%' },

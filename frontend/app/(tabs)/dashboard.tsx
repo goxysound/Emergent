@@ -8,9 +8,11 @@ import { COLORS, SPACING, RADIUS } from '../../src/theme';
 import {
   MapPin, TrendingUp, CheckCircle2, Clock, Target, Truck,
   LogIn, LogOut, Building2, ChevronDown, ChevronRight, Store,
-  ShoppingCart, Info, Receipt, X, Phone, Search,
+  ShoppingCart, Info, Receipt, X, Phone, Search, ClipboardCheck,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
+import HighlightText from '../../src/HighlightText';
+import PlanogramModal from '../../src/PlanogramModal';
 
 type Outlet = { id: string; name: string; owner_name: string; phone: string; address: string; channel: string; latitude: number; longitude: number; catalog_ids: string[] };
 type RouteCompany = { id: string; name: string; owner_name: string; stores: Outlet[]; store_count: number };
@@ -29,6 +31,7 @@ export default function Dashboard() {
   const [pastOrders, setPastOrders] = useState<any[]>([]);
   const [pastOrdersLoading, setPastOrdersLoading] = useState(false);
   const [query, setQuery] = useState('');
+  const [planogramStore, setPlanogramStore] = useState<Outlet | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -198,7 +201,7 @@ export default function Dashboard() {
                 <TouchableOpacity style={styles.companyHeader} onPress={() => toggle(company.id)} testID={`route-company-toggle-${company.id}`}>
                   <View style={styles.companyIcon}><Building2 color={COLORS.primary} size={18} /></View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.companyName}>{company.name}</Text>
+                    <HighlightText text={company.name} query={query} style={styles.companyName} />
                     <Text style={styles.companyMeta}>{company.owner_name} • {company.store_count} {company.store_count === 1 ? 'store' : 'stores'} planned</Text>
                   </View>
                   {open ? <ChevronDown color={COLORS.textSecondary} size={20} /> : <ChevronRight color={COLORS.textSecondary} size={20} />}
@@ -210,8 +213,8 @@ export default function Dashboard() {
                         <View style={styles.storeTop}>
                           <View style={styles.storeIcon}><Store color={COLORS.primary} size={14} /></View>
                           <View style={{ flex: 1 }}>
-                            <Text style={styles.storeName}>{store.name}</Text>
-                            <Text style={styles.storeMeta} numberOfLines={1}>{store.address}</Text>
+                            <HighlightText text={store.name} query={query} style={styles.storeName} />
+                            <HighlightText text={store.address} query={query} style={styles.storeMeta} numberOfLines={1} />
                           </View>
                           <View style={styles.channelPill}><Text style={styles.channelText}>{store.channel.replace('_', ' ')}</Text></View>
                         </View>
@@ -223,6 +226,10 @@ export default function Dashboard() {
                           <TouchableOpacity style={styles.action} onPress={() => storeCheckIn(store)} disabled={checkingId === store.id} testID={`route-checkin-${store.id}`}>
                             <CheckCircle2 color={COLORS.success} size={14} />
                             <Text style={styles.actionText}>{checkingId === store.id ? '…' : 'Check-in'}</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity style={styles.action} onPress={() => setPlanogramStore(store)} testID={`route-planogram-${store.id}`}>
+                            <ClipboardCheck color={COLORS.primary} size={14} />
+                            <Text style={styles.actionText}>Planogram</Text>
                           </TouchableOpacity>
                           <TouchableOpacity style={styles.action} onPress={() => setDetailsStore(store)} testID={`route-details-${store.id}`}>
                             <Info color={COLORS.textSecondary} size={14} />
@@ -301,6 +308,8 @@ export default function Dashboard() {
           </View>
         </View>
       </Modal>
+
+      <PlanogramModal visible={!!planogramStore} store={planogramStore} onClose={() => setPlanogramStore(null)} />
     </SafeAreaView>
   );
 }
@@ -341,8 +350,8 @@ const styles = StyleSheet.create({
   storeMeta: { fontSize: 10, color: COLORS.textSecondary, marginTop: 2 },
   channelPill: { backgroundColor: '#EEF2FF', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
   channelText: { fontSize: 9, color: COLORS.primary, fontWeight: '700' },
-  actionsRow: { flexDirection: 'row', gap: 4 },
-  action: { flex: 1, minHeight: 44, paddingVertical: 8, borderRadius: RADIUS.sm, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.border, gap: 3 },
+  actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  action: { flexBasis: '32%', flexGrow: 1, minHeight: 44, paddingVertical: 6, borderRadius: RADIUS.sm, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.border, gap: 2, flexDirection: 'column' },
   actionText: { fontSize: 10, fontWeight: '700', color: COLORS.textPrimary },
   cta: { marginTop: SPACING.lg, height: 52, backgroundColor: COLORS.primary, borderRadius: RADIUS.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   ctaText: { color: '#fff', fontSize: 16, fontWeight: '700' },

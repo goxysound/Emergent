@@ -1,0 +1,69 @@
+{
+  "summary": "Iteration 5 — All 3 new features verified end-to-end. Backend: 24/24 new pytest cases pass in /app/backend/tests/test_planogram_feature.py (POST /api/planogram-checks accepts good/needs_improvement/poor, rejects invalid scores with 400, returns 404 for unknown outlets, 401 unauth; GET /api/outlets/{id}/planogram-checks returns desc-sorted list, rep sees own only while manager/admin see all). Full iter1..4 regression also re-run (64/64 pass in test_route_by_company + test_companies_feature + test_catalog_feature). Frontend (Expo web at https://field-sales-hub-17.preview.emergentagent.com, mobile viewport 390x844): logged in as rep@fmcg.com/rep12345. Dashboard route-search highlights matched substring with yellow bg (#FEF3C7) on both company and store names ('metro' → highlighted span 'Metro' in Metro Stores Pvt Ltd; 'sharma' → highlighted span 'Sharma' in Sharma Kirana Store, verified via getComputedStyle). Each store card now exposes 5 action buttons (Order, Check-in, Planogram, Details, Orders) wrapping to 2 rows; route-planogram-{id} taps open the bottom-sheet PlanogramModal with all 3 score testIDs (planogram-score-good/needs_improvement/poor), planogram-notes textarea, and planogram-submit button. Pick Good + notes 'TEST_iter5 from UI' → POST /api/planogram-checks fires successfully, success Alert shows, modal closes. Submit without score triggers 'Pick a score' alert (client-side validation). Companies tab now has companies-title 'Companies', companies-search input with companies-search-clear, baseline subtitle '6 owners • 6 stores' (seed has expanded since spec; format matches). Search 'metro' → subtitle becomes '1 of 6', only Metro Stores Pvt Ltd renders (FreshMart + Daily Needs as stores), 'Metro' substring highlighted in yellow on company name. Nonsense query shows 'No matches for ...' empty state. Each store card on Companies tab exposes action-planogram-{id} button and opens the same PlanogramModal correctly.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "dashboard route store card", "issues": ["With 5 action buttons now wrapping to 2 rows, each button is ~110x40px on a 390-wide viewport — touch targets meet 44px width but height is ~40px, just below Apple HIG 44pt minimum. Acceptable due to padding/tap-slop but worth bumping to 44px for accessibility."]},
+      {"screen": "companies tab store card", "issues": ["Same 5-button wrap layout as dashboard — same minor height concern (~40px)."]}
+    ],
+    "react_native_issues": [
+      {"component": "Modal (web)", "issue": "Pre-existing non-blocking console warning 'props.pointerEvents is deprecated. Use style.pointerEvents' continues to emit from RN Modal on web. Cosmetic only."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_planogram_feature.py",
+    "/app/test_reports/pytest/iter5_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Subtitle in Companies tab now reads '6 owners • 6 stores' rather than spec's '4 owners • 6 stores' — seed data appears to have grown beyond 4 companies (likely fine; just update the iter5 PRD/spec text to match actual seed). All format requirements ('{N} owners • {M} stores' baseline, '{N} of {T} • {M} stores' on search) are honored.",
+    "server.py is now 771 lines (+39 for planogram block) — strongly recommend splitting into routers/ before next iteration; well past the 700-line guideline.",
+    "PlanogramCheck.create returns 200 (default FastAPI) rather than 201; minor REST convention nit, not a functional issue. Frontend doesn't depend on the status code.",
+    "HighlightText only highlights the FIRST occurrence (single indexOf) — fine for current names but won't highlight repeated substrings (e.g., 'a' would only mark first 'a'). Document or extend with split() if multi-match is needed.",
+    "PlanogramModal client-side validation: empty score triggers Alert before POSTing — good. Backend would also reject with 400 since score is required by Pydantic. Defence-in-depth ✓.",
+    "Both dashboard.tsx and outlets.tsx now reuse src/HighlightText + src/PlanogramModal — DRY win; no duplication.",
+    "Action row uses flexWrap so 5 buttons wrap to 2 rows on narrow viewports — confirmed visually on 390x844."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_planogram_feature.py (new, 24 tests)",
+    "/app/test_reports/pytest/iter5_results.xml (new)",
+    "/app/test_reports/iteration_5.json (new)"
+  ],
+  "success_rate": {"backend": "100% (24/24 new + 64/64 regression = 88/88)", "frontend": "100% of requested flows verified"},
+  "seed_data_creation": "No manual seed. Used existing rep beat plan (FreshMart + Daily Needs under Metro Stores in expanded first company on dashboard). Created 4 TEST_iter5 PlanogramCheck rows via tests + 1 via UI submission — all persisted and returned in GET endpoint sorted desc by checked_at.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: EXPO_PUBLIC_BACKEND_URL=<url> pytest /app/backend/tests/test_planogram_feature.py -v. Frontend testIDs for iter5: route-search, route-search-clear (Dashboard); companies-title, companies-search, companies-search-clear (Companies tab); per-store action testIDs route-planogram-{id} (Dashboard) and action-planogram-{id} (Companies); modal testIDs planogram-score-good, planogram-score-needs_improvement, planogram-score-poor, planogram-notes, planogram-submit, planogram-close. HighlightText highlights with bg rgb(254,243,199) #FEF3C7. To verify highlight programmatically use getComputedStyle filter (do NOT rely on raw page.content() since react-native-web splits Text into nested spans which breaks substring search across the boundary). Companies tab baseline subtitle is currently '6 owners • 6 stores' (seed grew beyond spec's 4); format matches '{N} owners • {M} stores' / '{N} of {T} • {M} stores'. Bottom tab navigation: a[href='/outlets'] for Companies tab.",
+  "verified_flows": [
+    "POST /api/planogram-checks (rep, good+notes) → 200 with outlet_name, sales_rep_name, checked_at",
+    "POST /api/planogram-checks (rep, needs_improvement) → 200",
+    "POST /api/planogram-checks (rep, poor+notes) → 200",
+    "POST /api/planogram-checks (rep, invalid 'excellent') → 400 'Invalid score'",
+    "POST /api/planogram-checks (rep, unknown outlet) → 404 'Outlet not found'",
+    "POST /api/planogram-checks (no token) → 401",
+    "GET /api/outlets/{id}/planogram-checks (rep) → list sorted desc by checked_at, rep-scoped",
+    "GET /api/outlets/{id}/planogram-checks (manager / admin) → 200 (sees all checks)",
+    "GET /api/outlets/{id}/planogram-checks (no token) → 401",
+    "Regression: auth/me, products(≥8), catalogs(≥3), outlets(≥6), companies(≥4), companies/with-stores, beat-plan/today, beat-plan/today/by-company, orders, visits, attendance, analytics/summary, analytics/team admin 200 / rep 403 — all pass",
+    "Login rep@fmcg.com/rep12345 → Dashboard greeting 'Hello, Raj'",
+    "Dashboard route-search input visible (testID route-search)",
+    "Type 'metro' → highlighted span with text 'Metro' (bg rgb(254,243,199)) inside Metro Stores Pvt Ltd company card",
+    "Type 'sharma' → highlighted span 'Sharma' inside Sharma Kirana Store",
+    "Dashboard route-store card shows 5 action buttons (Order, Check-in, Planogram, Details, Orders) wrapping to 2 rows; route-planogram-{id} present (2 buttons on first auto-expanded company)",
+    "Tap route-planogram on FreshMart → PlanogramModal opens with header 'Planogram Check', store name 'FreshMart Supermarket', 3 score buttons, notes textarea, Save Check button",
+    "Pick Good + type notes + Save → POST /api/planogram-checks fires (verified via request listener), success Alert, modal closes (good test ID no longer visible)",
+    "Navigate to Companies tab via a[href='/outlets'] → companies-title 'Companies' + companies-search input + clear-button-in-dom",
+    "Baseline subtitle '6 owners • 6 stores'",
+    "Search 'metro' in companies-search → subtitle '1 of 6', only Metro Stores Pvt Ltd visible (FreshMart + Daily Needs), 'Metro' highlighted on company name",
+    "Search 'xyzqqqzzz' → 'No matches' empty state visible",
+    "Clear search → all 6 owners restored",
+    "Companies tab store card exposes action-planogram-{id} (2 found in expanded Metro Stores card after filter)",
+    "Tap action-planogram → same PlanogramModal opens (testIDs planogram-score-good, planogram-submit visible)",
+    "Submit without selecting score → 'Pick a score' Alert dialog appears (handled via dialog listener)"
+  ]
+}
