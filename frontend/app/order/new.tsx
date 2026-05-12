@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, ActivityIndicator, Modal, FlatList } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { api } from '../../src/api';
 import { COLORS, SPACING, RADIUS } from '../../src/theme';
@@ -11,6 +11,7 @@ type Item = { product_id: string; product_name: string; quantity: number; price:
 export default function NewOrder() {
   const router = useRouter();
   const params = useLocalSearchParams<{ outlet_id?: string }>();
+  const insets = useSafeAreaInsets();
   const [outlets, setOutlets] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [selectedOutlet, setSelectedOutlet] = useState<any>(null);
@@ -144,7 +145,7 @@ export default function NewOrder() {
       </ScrollView>
 
       {/* Summary bar */}
-      <View style={styles.summary}>
+      <View style={[styles.summary, { paddingBottom: 16 + insets.bottom }]}>
         <View style={styles.summaryRow}>
           <ShoppingCart color={COLORS.textPrimary} size={18} />
           <Text style={styles.summaryText}>{items.length} items</Text>
@@ -203,7 +204,7 @@ const styles = StyleSheet.create({
   addBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' },
   qtyBox: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, height: 36, borderRadius: 18, backgroundColor: '#EEF2FF' },
   qtyText: { fontSize: 15, fontWeight: '800', color: COLORS.primary, minWidth: 20, textAlign: 'center' },
-  summary: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: COLORS.surfaceElevated, borderTopWidth: 1, borderTopColor: COLORS.border, padding: SPACING.md, paddingBottom: 28, gap: 10 },
+  summary: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: COLORS.surfaceElevated, borderTopWidth: 1, borderTopColor: COLORS.border, padding: SPACING.md, gap: 10 },
   summaryRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   summaryText: { fontSize: 13, color: COLORS.textSecondary, flex: 1 },
   summaryTotal: { fontSize: 18, fontWeight: '800', color: COLORS.textPrimary },

@@ -1,18 +1,24 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { LayoutDashboard, Package, Building2, ShoppingCart, BarChart3, User } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../../src/theme';
-import { useAuth } from '../../src/AuthContext';
 
 export default function TabLayout() {
-  const { user } = useAuth();
+  const insets = useSafeAreaInsets();
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: COLORS.primary,
         tabBarInactiveTintColor: COLORS.textSecondary,
-        tabBarStyle: { backgroundColor: COLORS.surfaceElevated, borderTopColor: COLORS.border, height: 64, paddingBottom: 8, paddingTop: 6 },
+        tabBarStyle: {
+          backgroundColor: COLORS.surfaceElevated,
+          borderTopColor: COLORS.border,
+          height: 64 + insets.bottom,
+          paddingBottom: 8 + insets.bottom,
+          paddingTop: 6,
+        },
         tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
       }}
     >
