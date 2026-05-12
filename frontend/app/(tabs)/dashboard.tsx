@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Alert, ActivityIndicator, Modal, FlatList } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Alert, ActivityIndicator, Modal, FlatList, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { useAuth } from '../../src/AuthContext';
@@ -8,7 +8,7 @@ import { COLORS, SPACING, RADIUS } from '../../src/theme';
 import {
   MapPin, TrendingUp, CheckCircle2, Clock, Target, Truck,
   LogIn, LogOut, Building2, ChevronDown, ChevronRight, Store,
-  ShoppingCart, Info, Receipt, X, Phone,
+  ShoppingCart, Info, Receipt, X, Phone, Search,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 
@@ -28,6 +28,7 @@ export default function Dashboard() {
   const [pastOrdersStore, setPastOrdersStore] = useState<Outlet | null>(null);
   const [pastOrders, setPastOrders] = useState<any[]>([]);
   const [pastOrdersLoading, setPastOrdersLoading] = useState(false);
+  const [query, setQuery] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -106,6 +107,24 @@ export default function Dashboard() {
 
   const totalRouteStores = routeCompanies.reduce((s, c) => s + c.store_count, 0);
 
+  const q = query.trim().toLowerCase();
+  const filteredCompanies: RouteCompany[] = q
+    ? routeCompanies
+        .map(c => {
+          const companyHit = c.name.toLowerCase().includes(q) || c.owner_name?.toLowerCase().includes(q);
+          const matchedStores = c.stores.filter(s =>
+            s.name.toLowerCase().includes(q) || s.address.toLowerCase().includes(q)
+          );
+          if (companyHit) return { ...c, stores: c.stores, store_count: c.stores.length };
+          if (matchedStores.length) return { ...c, stores: matchedStores, store_count: matchedStores.length };
+          return null;
+        })
+        .filter((c): c is RouteCompany => c !== null)
+    : routeCompanies;
+
+  const isSearching = q.length > 0;
+  const totalMatchedStores = filteredCompanies.reduce((s, c) => s + c.store_count, 0);
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView contentContainerStyle={{ padding: SPACING.md, paddingBottom: 40 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
@@ -141,14 +160,39 @@ export default function Dashboard() {
 
         <View style={styles.sectionRow}>
           <Text style={styles.section}>Today's Route</Text>
-          <Text style={styles.sectionMeta}>{routeCompanies.length} companies • {totalRouteStores} stores</Text>
+          <Text style={styles.sectionMeta}>
+            {isSearching
+              ? `${filteredCompanies.length} of ${routeCompanies.length} • ${totalMatchedStores} stores`
+              : `${routeCompanies.length} companies • ${totalRouteStores} stores`}
+          </Text>
         </View>
 
-        {routeCompanies.length === 0 ? (
-          <View style={styles.empty}><Text style={styles.emptyText}>No planned visits for today</Text></View>
+        <View style={styles.searchBox}>
+          <Search color={COLORS.textSecondary} size={18} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search company or store..."
+            placeholderTextColor="#A1A1AA"
+            value={query}
+            onChangeText={setQuery}
+            testID="route-search"
+          />
+          {query.length > 0 && (
+            <TouchableOpacity onPress={() => setQuery('')} testID="route-search-clear">
+              <X color={COLORS.textSecondary} size={16} />
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {filteredCompanies.length === 0 ? (
+          <View style={styles.empty}>
+            <Text style={styles.emptyText}>
+              {isSearching ? `No matches for "${query}"` : 'No planned visits for today'}
+            </Text>
+          </View>
         ) : (
-          routeCompanies.map(company => {
-            const open = !!expanded[company.id];
+          filteredCompanies.map(company => {
+            const open = isSearching || !!expanded[company.id];
             return (
               <View key={company.id} style={styles.companyCard} testID={`route-company-${company.id}`}>
                 <TouchableOpacity style={styles.companyHeader} onPress={() => toggle(company.id)} testID={`route-company-toggle-${company.id}`}>
@@ -280,6 +324,8 @@ const styles = StyleSheet.create({
   sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: SPACING.lg, marginBottom: SPACING.sm },
   section: { fontSize: 18, fontWeight: '700', color: COLORS.textPrimary },
   sectionMeta: { fontSize: 11, color: COLORS.textSecondary },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLORS.surface, borderRadius: RADIUS.md, paddingHorizontal: 12, height: 44, borderWidth: 1, borderColor: COLORS.border, marginBottom: SPACING.sm },
+  searchInput: { flex: 1, color: COLORS.textPrimary, fontSize: 14 },
   empty: { padding: 24, alignItems: 'center', backgroundColor: COLORS.surface, borderRadius: RADIUS.md },
   emptyText: { color: COLORS.textSecondary },
   companyCard: { backgroundColor: COLORS.surfaceElevated, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, overflow: 'hidden', marginBottom: 8 },
