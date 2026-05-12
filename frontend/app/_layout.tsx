@@ -13,7 +13,7 @@ function RootNav() {
 
   useEffect(() => {
     if (loading) return;
-    const inAuthGroup = segments[0] === '(tabs)' || segments[0] === 'order';
+    const inAuthGroup = segments[0] === '(tabs)' || segments[0] === 'order' || segments[0] === 'admin';
     if (!user && inAuthGroup) {
       router.replace('/login');
     } else if (user && (segments[0] === 'login' || !segments[0])) {
@@ -35,6 +35,7 @@ function RootNav() {
       <Stack.Screen name="login" />
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="order/new" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="admin/planograms" />
     </Stack>
   );
 }

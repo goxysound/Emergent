@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, Modal, Alert, ActivityIndicator, ScrollView, Image } from 'react-native';
-import { X, Check, ClipboardCheck, ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { X, Check, ClipboardCheck, ChevronLeft, ChevronRight, Camera, Trash2 } from 'lucide-react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { api } from './api';
 import { COLORS, SPACING, RADIUS } from './theme';
 
@@ -25,11 +26,12 @@ export default function PlanogramModal({ visible, store, onClose }: Props) {
   const [selected, setSelected] = useState<Planogram | null>(null);
   const [score, setScore] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
+  const [photoBase64, setPhotoBase64] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!visible || !store) return;
-    setSelected(null); setScore(null); setNotes(''); setPlanograms([]);
+    setSelected(null); setScore(null); setNotes(''); setPhotoBase64(null); setPlanograms([]);
     setLoading(true);
     (async () => {
       try {
@@ -54,6 +56,7 @@ export default function PlanogramModal({ visible, store, onClose }: Props) {
       await api.post('/planogram-checks', {
         outlet_id: store.id, score, notes: notes.trim() || undefined,
         planogram_id: selected.id,
+        photo_base64: photoBase64 || undefined,
       });
       Alert.alert('Planogram Check Saved', `${selected.name} → ${SCORES.find(s => s.id === score)?.label}`);
       onClose();
@@ -61,6 +64,26 @@ export default function PlanogramModal({ visible, store, onClose }: Props) {
       Alert.alert('Error', e?.response?.data?.detail || 'Failed to save');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const pickPhoto = async (fromCamera: boolean) => {
+    try {
+      if (fromCamera) {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) { Alert.alert('Camera permission required'); return; }
+      } else {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) { Alert.alert('Photo library permission required'); return; }
+      }
+      const result = fromCamera
+        ? await ImagePicker.launchCameraAsync({ base64: true, quality: 0.5, allowsEditing: true })
+        : await ImagePicker.launchImageLibraryAsync({ base64: true, quality: 0.5, allowsEditing: true, mediaTypes: ImagePicker.MediaTypeOptions.Images });
+      if (!result.canceled && result.assets?.[0]?.base64) {
+        setPhotoBase64(`data:image/jpeg;base64,${result.assets[0].base64}`);
+      }
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Failed to pick photo');
     }
   };
 
@@ -143,6 +166,29 @@ export default function PlanogramModal({ visible, store, onClose }: Props) {
                   testID="planogram-notes"
                 />
 
+                <Text style={styles.label}>SHELF PHOTO (OPTIONAL)</Text>
+                <View style={styles.photoBox}>
+                  {photoBase64 ? (
+                    <View style={styles.photoPreview}>
+                      <Image source={{ uri: photoBase64 }} style={styles.photoImg} />
+                      <TouchableOpacity style={styles.photoDel} onPress={() => setPhotoBase64(null)} testID="planogram-photo-remove">
+                        <Trash2 color="#fff" size={16} />
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <View style={styles.photoBtns}>
+                      <TouchableOpacity style={styles.photoBtn} onPress={() => pickPhoto(true)} testID="planogram-photo-camera">
+                        <Camera color={COLORS.primary} size={18} />
+                        <Text style={styles.photoBtnText}>Take Photo</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.photoBtn} onPress={() => pickPhoto(false)} testID="planogram-photo-library">
+                        <Camera color={COLORS.textSecondary} size={18} />
+                        <Text style={styles.photoBtnText}>From Library</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+
                 <TouchableOpacity
                   style={[styles.submit, (!score || submitting) && { opacity: 0.5 }]}
                   onPress={submit}
@@ -188,6 +234,13 @@ const styles = StyleSheet.create({
   scoreLabel: { fontSize: 12, fontWeight: '800', color: COLORS.textPrimary, marginTop: 4 },
   scoreDesc: { fontSize: 10, color: COLORS.textSecondary, lineHeight: 13 },
   notes: { minHeight: 80, marginHorizontal: SPACING.md, padding: 12, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface, fontSize: 14, color: COLORS.textPrimary, textAlignVertical: 'top' },
+  photoBox: { marginHorizontal: SPACING.md },
+  photoBtns: { flexDirection: 'row', gap: 8 },
+  photoBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 48, borderRadius: RADIUS.md, borderWidth: 1.5, borderColor: COLORS.border, borderStyle: 'dashed', backgroundColor: COLORS.surface },
+  photoBtnText: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary },
+  photoPreview: { position: 'relative', borderRadius: RADIUS.md, overflow: 'hidden' },
+  photoImg: { width: '100%', height: 200, backgroundColor: COLORS.surface },
+  photoDel: { position: 'absolute', top: 8, right: 8, width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
   submit: { marginTop: SPACING.lg, marginHorizontal: SPACING.md, height: 52, backgroundColor: COLORS.primary, borderRadius: RADIUS.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   submitText: { color: '#fff', fontSize: 16, fontWeight: '700' },
 });

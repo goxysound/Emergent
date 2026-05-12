@@ -11,7 +11,9 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Verify visits and attendance at outlet locations"
+        "NSLocationWhenInUseUsageDescription": "Verify visits and attendance at outlet locations",
+        "NSCameraUsageDescription": "Capture shelf photos for planogram compliance checks",
+        "NSPhotoLibraryUsageDescription": "Attach existing shelf photos to planogram checks"
       }
     },
     "android": {
@@ -20,7 +22,7 @@
         "backgroundColor": "#000"
       },
       "edgeToEdgeEnabled": true,
-      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"]
+      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "CAMERA", "READ_MEDIA_IMAGES"]
     },
     "web": {
       "bundler": "metro",

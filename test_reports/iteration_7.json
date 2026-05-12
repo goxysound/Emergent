@@ -1,0 +1,58 @@
+{
+  "summary": "Iteration 7 — backend refactor + photo_base64 + admin planogram UI verified end-to-end. Backend: 26/26 tests in /app/backend/tests/test_iter7_refactor_planograms.py pass. Refactor regression (auth/me, products>=8, catalogs={General Trade,Modern Trade,HORECA}, outlets>=6, companies>=4, companies/with-stores, beat-plan/today, beat-plan/today/by-company, orders, visits, attendance, analytics/summary, analytics/team admin-200/rep-403, products POST as rep -> 403) all pass after the routers/* split. New endpoints: POST /api/planograms admin->200 / rep->403; DELETE /api/planograms/{id} admin & manager 200, rep 403, unknown id 404, AND the id is pulled from outlets.planogram_ids (verified by reading outlet after delete); PATCH /api/outlets/{id}/planograms admin replaces (not merges) the list, rep 403, unknown outlet 404; POST /api/planogram-checks with photo_base64 (data:image/jpeg;base64,...) round-trips intact, re-read via GET /api/outlets/{id}/planogram-checks confirms full string saved (no truncation), and the field is OPTIONAL (omitted submit still 200). Frontend (Expo web, viewport 390x844): admin login -> /profile shows 'profile-admin-planograms' link; rep login -> link is absent (UI gating works). /admin/planograms loads with admin-plan-new + grid of planogram cards (each with admin-plan-assign-{id} 'Stores (N)' badge + admin-plan-del-{id}). Create flow: admin-plan-new opens modal, admin-plan-name/category/image/desc + admin-plan-create-submit successfully POSTs /api/planograms (captured) and the new card appears immediately. Assign-to-stores modal lists all 6 outlets (admin-plan-outlet-{id}); tapping toggles assignment via PATCH /api/outlets/{id}/planograms with the full replaced array (verified payload), and after close+reopen the Stores count badge correctly updates (3 -> 4). Sales-rep planogram check modal now shows 'SHELF PHOTO (OPTIONAL)' section with planogram-photo-camera + planogram-photo-library buttons after notes; selecting a file via 'From Library' (web file chooser) renders preview and planogram-photo-remove trash button; submit fires POST /api/planogram-checks containing photo_base64 with full data-URL prefix (length 191 for our test JPEG). Backward-compat submit without picking a photo fires the same POST with NO photo_base64 key.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "Modal (web)", "issue": "Pre-existing cosmetic warning 'props.pointerEvents is deprecated' persists from RN Modal on web — unchanged from iter5/6, non-blocking."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter7_refactor_planograms.py",
+    "/app/test_reports/pytest/iter7_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Refactor: server.py is now ~47 lines, each router module is small and focused. db.py / auth_deps.py / models.py / seed.py separation looks clean. Imports are absolute (`from db import db`) which matches `uvicorn server:app` from /app/backend cwd — works under supervisor; if anyone ever runs uvicorn from /app it will need PYTHONPATH or relative imports.",
+    "POST /api/planograms still returns 200 (FastAPI default for response_model). Same minor REST nit flagged in iter6 — no functional impact.",
+    "DELETE /api/planograms/{id} returns plain {'ok': True} — consider 204 No Content for REST correctness; non-blocking.",
+    "photo_base64 is stored verbatim in Mongo as the full data URL. For larger images this may bloat the planogram_checks collection. Future iteration could (a) cap base64 length server-side and reject >5MB, (b) store image bytes in GridFS / object storage and persist only the reference. Not in scope for iter7.",
+    "Admin/Manager UI gating on /admin/planograms is UI-only (link hidden for sales_rep) — verified backend POST/DELETE/PATCH planogram are server-side gated by require_roles so a sales_rep with token cannot bypass via direct URL navigation.",
+    "PATCH /api/outlets/{id}/planograms replaces the array (not append). The admin UI correctly sends the merged list (existing ∪ {new} or existing \\ {removed}) on toggle — verified in captured payload."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter7_refactor_planograms.py (new, 26 tests)",
+    "/app/test_reports/pytest/iter7_results.xml (new)",
+    "/app/test_reports/iteration_7.json (new)"
+  ],
+  "success_rate": {"backend": "100% (26/26)", "frontend": "100% of requested iter7 flows verified"},
+  "seed_data_creation": "Tests create transient TEST_iter7_* planograms via admin POST and DELETE them immediately (cleanup in-test). UI flow created 'TEST_iter7_ui_create' planogram and then deleted it via the admin-plan-del-{id} button. Two TEST_iter7 PlanogramCheck rows persisted (one with photo, one without) on FreshMart Supermarket — non-disruptive.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: pytest /app/backend/tests/test_iter7_refactor_planograms.py -v. iter7 new endpoints: POST/DELETE /api/planograms (admin/manager only), PATCH /api/outlets/{id}/planograms (admin/manager only, REPLACES list), PlanogramCheckCreate.photo_base64 (optional data URL). New frontend testIDs: profile-admin-planograms (admin/manager Profile link), admin-plan-back, admin-plan-new, admin-plan-{planogram_id} (card), admin-plan-assign-{id}, admin-plan-del-{id}, admin-plan-create-close, admin-plan-name, admin-plan-category, admin-plan-image, admin-plan-desc, admin-plan-create-submit, admin-plan-assign-close, admin-plan-outlet-{outlet_id}, planogram-photo-camera, planogram-photo-library, planogram-photo-remove. expo-image-picker on web uses native <input type=file> — tests must use page.expect_file_chooser() + fc.set_files(). Backend refactor: all endpoints in /app/backend/routers/*.py, mounted on /api via /app/backend/server.py. Backend reads MONGO_URL/DB_NAME from .env via load_dotenv at top of server.py BEFORE any routers import db.",
+  "verified_flows": [
+    "Refactor regression: 15 smoke tests across auth/products/catalogs/outlets/companies/orders/visits/attendance/beat-plan/analytics all pass",
+    "POST /api/planograms admin->200 + GET verifies persistence",
+    "POST /api/planograms rep->403",
+    "DELETE /api/planograms/{id} as admin->200 AND pulls id from outlets.planogram_ids (verified by re-reading outlet)",
+    "DELETE /api/planograms/{id} as manager->200",
+    "DELETE /api/planograms/{id} as rep->403",
+    "DELETE /api/planograms/unknown-id->404",
+    "PATCH /api/outlets/{id}/planograms admin REPLACES list (not merge)",
+    "PATCH /api/outlets/{id}/planograms rep->403",
+    "PATCH /api/outlets/unknown/planograms->404",
+    "POST /api/planogram-checks with photo_base64 data URL returns it intact (length matched) + GET retrieves full string",
+    "POST /api/planogram-checks without photo_base64 still 200 (backward compat) — photo_base64 is null",
+    "Frontend admin: /profile shows profile-admin-planograms link; rep: link absent",
+    "Frontend /admin/planograms: list renders with thumbnail/category/name/desc + Stores(N) badge + Delete button",
+    "Frontend admin-plan-new -> modal with all 4 inputs + Create button -> POST /api/planograms fires -> new card visible",
+    "Frontend admin-plan-assign-{id} -> modal lists all 6 outlets with check marks; tapping fires PATCH with merged ids; close+reopen shows updated Stores(N) badge (3->4)",
+    "Frontend admin-plan-del-{id} -> DELETE /api/planograms/{id} -> card disappears",
+    "Frontend rep dashboard route-planogram-{outlet_id} -> PlanogramModal step1 -> planogram-item-{id} -> step2",
+    "Frontend step2: 'SHELF PHOTO (OPTIONAL)' section with planogram-photo-camera + planogram-photo-library present",
+    "Frontend planogram-photo-library -> file chooser -> preview + planogram-photo-remove trash btn -> submit POSTs /api/planogram-checks with photo_base64 (data:image/jpeg;base64,...) intact",
+    "Frontend submit WITHOUT picking photo -> POST has no photo_base64 key (backward compat)"
+  ]
+}

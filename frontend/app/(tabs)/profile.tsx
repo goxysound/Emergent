@@ -4,11 +4,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/AuthContext';
 import { COLORS, SPACING, RADIUS } from '../../src/theme';
-import { LogOut, User as UserIcon, Mail, Shield } from 'lucide-react-native';
+import { LogOut, User as UserIcon, Mail, Shield, ClipboardCheck, ChevronRight } from 'lucide-react-native';
 
 export default function Profile() {
   const { user, logout } = useAuth();
   const router = useRouter();
+  const canManage = user?.role === 'admin' || user?.role === 'manager';
 
   const confirmLogout = () => {
     Alert.alert('Logout', 'Are you sure you want to log out?', [
@@ -47,6 +48,17 @@ export default function Profile() {
           </View>
         </View>
 
+        {canManage && (
+          <TouchableOpacity style={styles.adminLink} onPress={() => router.push('/admin/planograms')} testID="profile-admin-planograms">
+            <View style={styles.adminIcon}><ClipboardCheck color={COLORS.primary} size={18} /></View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.adminLabel}>Manage Planograms</Text>
+              <Text style={styles.adminDesc}>Create, assign and remove planograms</Text>
+            </View>
+            <ChevronRight color={COLORS.textSecondary} size={20} />
+          </TouchableOpacity>
+        )}
+
         <TouchableOpacity style={styles.logoutBtn} onPress={confirmLogout} testID="profile-logout">
           <LogOut color={COLORS.danger} size={18} />
           <Text style={styles.logoutText}>Sign Out</Text>
@@ -70,4 +82,8 @@ const styles = StyleSheet.create({
   infoValue: { fontSize: 14, color: COLORS.textPrimary, fontWeight: '600', marginTop: 2 },
   logoutBtn: { marginTop: SPACING.lg, height: 52, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.danger, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   logoutText: { color: COLORS.danger, fontSize: 15, fontWeight: '700' },
+  adminLink: { marginTop: SPACING.md, flexDirection: 'row', alignItems: 'center', gap: 12, padding: SPACING.md, backgroundColor: COLORS.surfaceElevated, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border },
+  adminIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#EEF2FF', alignItems: 'center', justifyContent: 'center' },
+  adminLabel: { fontSize: 14, fontWeight: '700', color: COLORS.textPrimary },
+  adminDesc: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
 });
