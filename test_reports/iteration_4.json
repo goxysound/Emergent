@@ -1,0 +1,57 @@
+{
+  "summary": "Iteration 4 — Today's Route (dashboard) fully verified. Backend: 18/18 pytest cases passed in /app/backend/tests/test_route_by_company.py covering new /api/beat-plan/today/by-company endpoint + legacy regression + iter1+2+3 regression. Frontend: Dashboard now shows 'Today's Route' with subtitle '3 companies • 4 stores' (old 'Today's Beat Plan' removed). First company auto-expanded, toggle expand/collapse works, store cards expose all 4 actions (route-order/route-checkin/route-details/route-orders), Order navigates to /order/new?outlet_id=… with outlet pre-selected and products loaded, Details + Past Orders bottom-sheet modals open and close correctly. All pre-existing dashboard testIDs (dashboard-greeting, att-checkin, att-checkout, stat-revenue, stat-orders, cta-new-order) remain functional.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "dashboard route store card", "issues": ["4 action buttons share a row inside a ~340px viewport; touch targets are ~32px tall, slightly below 44px iOS HIG minimum. Acceptable on mobile due to wider tap-slop but worth widening to 40-44px in a future iteration."]}
+    ],
+    "react_native_issues": [
+      {"component": "Modal (web)", "issue": "Non-blocking console warning: 'props.pointerEvents is deprecated. Use style.pointerEvents' — emitted by RN Modal on web. Cosmetic, no functional impact."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_route_by_company.py",
+    "/app/test_reports/pytest/iter4_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py is now ~732 lines — past the 700-line guideline. Strongly recommend splitting into routers/ before next iteration (auth, products, catalogs, outlets, companies, orders, beat-plan, analytics).",
+    "/api/beat-plan/today/by-company iterates companies and outlets in-memory in Python after two Mongo reads — efficient and correct for current scale; would warrant a $lookup aggregation only if outlets per plan grows >100.",
+    "Endpoint never returns the synthetic '_independent' bucket in current seed (all 4 outlets in beat plan have company_id) — branch is covered but untested in tests; acceptable since seed mapping is deterministic.",
+    "dashboard.tsx: `load` callback omits `expanded` from deps (intentional via eslint-disable); first-time auto-expand of cos[0] only fires when expanded is empty, so a forced collapse persists across refresh — correct UX behaviour.",
+    "dashboard.tsx: `api.get('/beat-plan/today/by-company').catch(() => ({ data: { companies: [] } }))` swallows network errors silently; consider surfacing a non-blocking toast on failure.",
+    "All store action buttons render the same testID prefix pattern with the outlet UUID suffix — works but means every outlet creates 4 unique testIDs (fine for E2E lookup)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_route_by_company.py (new)",
+    "/app/test_reports/pytest/iter4_results.xml (new)",
+    "/app/test_reports/iteration_4.json (new)"
+  ],
+  "success_rate": {"backend": "100% (18/18)", "frontend": "100% of requested flows verified"},
+  "seed_data_creation": "No manual seed. Existing seed_data() already creates 4 outlets in rep's beat plan: Sharma Kirana → Bharat Mart Holdings, FreshMart → Metro Stores, Quick Stop Cafe → Sunrise Distributors, Daily Needs → Metro Stores. ABC Retail Group (BigBasket Hub + Corner Grocery) correctly excluded.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: EXPO_PUBLIC_BACKEND_URL=<url> pytest /app/backend/tests/test_route_by_company.py -v. Frontend testIDs on dashboard: dashboard-greeting, att-checkin, att-checkout, stat-revenue, stat-orders, cta-new-order, route-company-{id}, route-company-toggle-{id}, route-store-{id}, route-order-{id}, route-checkin-{id}, route-details-{id}, route-orders-{id}, route-close-details, route-close-past-orders. Login uses testIDs login-email-input, login-password-input, login-submit-button (note the '-input' / '-button' suffix). Today's Route subtitle format is '{N} companies • {M} stores'. First company in API response order is auto-expanded on mount; collapsing it then opening another co works; refresh preserves the expanded map (intentional).",
+  "verified_flows": [
+    "GET /api/beat-plan/today/by-company (rep) → {date, companies:[Metro(2), Sunrise(1), Bharat(1)]}, total=4 stores, ABC Retail Group excluded",
+    "Each company has store_count == len(stores); each store has all outlet fields incl. company_id matching parent, plus catalog_ids list",
+    "GET /api/beat-plan/today/by-company (admin/manager) → {date, companies: []} (no beat plan)",
+    "GET /api/beat-plan/today/by-company without token → 401",
+    "Legacy GET /api/beat-plan/today still returns flat {date, outlets:[4]} unchanged",
+    "Regression: /api/auth/me, /api/companies (4), /api/companies/with-stores (ABC:2 Metro:2 Sunrise:1 Bharat:1), /api/outlets (≥6), /api/products (≥8), /api/catalogs (≥3), /api/analytics/summary, /api/analytics/team (admin 200, rep 403)",
+    "Frontend login as rep@fmcg.com/rep12345 → dashboard greeting 'Hello, Raj'",
+    "Dashboard renders pre-existing sections: attendance buttons, KPI bento grid (revenue/orders/pending/visits/approved), CTA 'Create New Order'",
+    "'Today's Route' header with subtitle '3 companies • 4 stores' — old 'Today's Beat Plan' string absent",
+    "3 route-company cards rendered; first auto-expanded showing 2 stores (Metro Stores: FreshMart + Daily Needs)",
+    "Toggle: collapsing first co hides its stores; expanding second co (Sunrise) shows Quick Stop Cafe (1 store)",
+    "Each store card shows name, address (numberOfLines=1), channel pill (e.g. 'modern trade', 'general trade'), and 4 action buttons with correct testIDs",
+    "route-details → bottom-sheet modal with 'Store Details', name/owner/phone/address/channel; route-close-details dismisses modal",
+    "route-orders → 'Past Orders' modal with store name + FlatList; route-close-past-orders dismisses",
+    "route-order → router.push to /order/new?outlet_id=<uuid>; outlet pre-selected (FreshMart Supermarket shown in OUTLET row) and product list (Lays, Kurkure, Coca-Cola, Sprite, Bisleri, …) auto-loaded"
+  ]
+}

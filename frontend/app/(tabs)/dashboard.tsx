@@ -1,41 +1,57 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Alert, ActivityIndicator, Modal, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { useAuth } from '../../src/AuthContext';
 import { api } from '../../src/api';
 import { COLORS, SPACING, RADIUS } from '../../src/theme';
-import { MapPin, TrendingUp, CheckCircle2, Clock, Target, Truck, LogIn, LogOut } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
+import {
+  MapPin, TrendingUp, CheckCircle2, Clock, Target, Truck,
+  LogIn, LogOut, Building2, ChevronDown, ChevronRight, Store,
+  ShoppingCart, Info, Receipt, X, Phone,
+} from 'lucide-react-native';
+import { useRouter, useFocusEffect } from 'expo-router';
+
+type Outlet = { id: string; name: string; owner_name: string; phone: string; address: string; channel: string; latitude: number; longitude: number; catalog_ids: string[] };
+type RouteCompany = { id: string; name: string; owner_name: string; stores: Outlet[]; store_count: number };
 
 export default function Dashboard() {
   const { user } = useAuth();
   const router = useRouter();
   const [summary, setSummary] = useState<any>(null);
-  const [beatPlan, setBeatPlan] = useState<any>(null);
+  const [routeCompanies, setRouteCompanies] = useState<RouteCompany[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [detailsStore, setDetailsStore] = useState<Outlet | null>(null);
+  const [pastOrdersStore, setPastOrdersStore] = useState<Outlet | null>(null);
+  const [pastOrders, setPastOrders] = useState<any[]>([]);
+  const [pastOrdersLoading, setPastOrdersLoading] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const [s, b] = await Promise.all([
         api.get('/analytics/summary'),
-        api.get('/beat-plan/today').catch(() => ({ data: { outlets: [] } })),
+        api.get('/beat-plan/today/by-company').catch(() => ({ data: { companies: [] } })),
       ]);
       setSummary(s.data);
-      setBeatPlan(b.data);
+      const cos: RouteCompany[] = b.data.companies || [];
+      setRouteCompanies(cos);
+      if (cos.length && Object.keys(expanded).length === 0) {
+        setExpanded({ [cos[0].id]: true });
+      }
     } catch (e) {
       console.log('load err', e);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  };
+  const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
+
+  const toggle = (cid: string) => setExpanded(prev => ({ ...prev, [cid]: !prev[cid] }));
 
   const markAttendance = async (type: 'check_in' | 'check_out') => {
     setChecking(true);
@@ -56,11 +72,39 @@ export default function Dashboard() {
     }
   };
 
+  const storeCheckIn = async (store: Outlet) => {
+    setCheckingId(store.id);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      let lat = store.latitude, lng = store.longitude;
+      if (status === 'granted') {
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        lat = loc.coords.latitude;
+        lng = loc.coords.longitude;
+      }
+      await api.post('/visits', { outlet_id: store.id, latitude: lat, longitude: lng });
+      Alert.alert('Visit Logged', `Checked in at ${store.name}`);
+    } catch (e: any) {
+      Alert.alert('Error', e?.response?.data?.detail || 'Failed');
+    } finally {
+      setCheckingId(null);
+    }
+  };
+
+  const openPastOrders = async (store: Outlet) => {
+    setPastOrdersStore(store);
+    setPastOrdersLoading(true);
+    try {
+      const { data } = await api.get(`/outlets/${store.id}/orders`);
+      setPastOrders(data);
+    } finally { setPastOrdersLoading(false); }
+  };
+
   if (!summary) {
-    return (
-      <SafeAreaView style={styles.loader}><ActivityIndicator color={COLORS.primary} size="large" /></SafeAreaView>
-    );
+    return <SafeAreaView style={styles.loader}><ActivityIndicator color={COLORS.primary} size="large" /></SafeAreaView>;
   }
+
+  const totalRouteStores = routeCompanies.reduce((s, c) => s + c.store_count, 0);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -68,7 +112,6 @@ export default function Dashboard() {
         <Text style={styles.greeting} testID="dashboard-greeting">Hello, {user?.name?.split(' ')[0] || 'there'}</Text>
         <Text style={styles.role}>{user?.role?.replace('_', ' ').toUpperCase()}</Text>
 
-        {/* Attendance row */}
         <View style={styles.attendanceRow}>
           <TouchableOpacity style={[styles.attBtn, { backgroundColor: COLORS.success }]} onPress={() => markAttendance('check_in')} disabled={checking} testID="att-checkin">
             <LogIn color="#fff" size={18} />
@@ -80,7 +123,6 @@ export default function Dashboard() {
           </TouchableOpacity>
         </View>
 
-        {/* Bento stats */}
         <View style={styles.grid}>
           <View style={[styles.cell, styles.cellLarge, { backgroundColor: COLORS.primary }]}>
             <TrendingUp color="#fff" size={20} />
@@ -91,45 +133,69 @@ export default function Dashboard() {
             </View>
             <Text style={styles.progressText}>{summary.achievement_pct}% of ₹{summary.target.toLocaleString('en-IN')} target</Text>
           </View>
-          <View style={styles.cell}>
-            <Truck color={COLORS.primary} size={20} />
-            <Text style={styles.cellLabel}>Orders</Text>
-            <Text style={styles.cellValue} testID="stat-orders">{summary.total_orders}</Text>
-          </View>
-          <View style={styles.cell}>
-            <Clock color={COLORS.warning} size={20} />
-            <Text style={styles.cellLabel}>Pending</Text>
-            <Text style={styles.cellValue}>{summary.pending_orders}</Text>
-          </View>
-          <View style={styles.cell}>
-            <MapPin color={COLORS.success} size={20} />
-            <Text style={styles.cellLabel}>Visits</Text>
-            <Text style={styles.cellValue}>{summary.visits}</Text>
-          </View>
-          <View style={styles.cell}>
-            <CheckCircle2 color={COLORS.primary} size={20} />
-            <Text style={styles.cellLabel}>Approved</Text>
-            <Text style={styles.cellValue}>{summary.approved_orders}</Text>
-          </View>
+          <View style={styles.cell}><Truck color={COLORS.primary} size={20} /><Text style={styles.cellLabel}>Orders</Text><Text style={styles.cellValue} testID="stat-orders">{summary.total_orders}</Text></View>
+          <View style={styles.cell}><Clock color={COLORS.warning} size={20} /><Text style={styles.cellLabel}>Pending</Text><Text style={styles.cellValue}>{summary.pending_orders}</Text></View>
+          <View style={styles.cell}><MapPin color={COLORS.success} size={20} /><Text style={styles.cellLabel}>Visits</Text><Text style={styles.cellValue}>{summary.visits}</Text></View>
+          <View style={styles.cell}><CheckCircle2 color={COLORS.primary} size={20} /><Text style={styles.cellLabel}>Approved</Text><Text style={styles.cellValue}>{summary.approved_orders}</Text></View>
         </View>
 
-        {/* Beat plan */}
-        <Text style={styles.section}>Today's Beat Plan</Text>
-        {beatPlan?.outlets?.length ? (
-          beatPlan.outlets.map((o: any) => (
-            <TouchableOpacity key={o.id} style={styles.beatCard} onPress={() => router.push('/(tabs)/outlets')} testID={`beat-${o.id}`}>
-              <View style={styles.beatIcon}><MapPin color={COLORS.primary} size={18} /></View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.beatName}>{o.name}</Text>
-                <Text style={styles.beatAddr} numberOfLines={1}>{o.address}</Text>
-              </View>
-              <Text style={styles.beatChannel}>{o.channel.replace('_', ' ')}</Text>
-            </TouchableOpacity>
-          ))
+        <View style={styles.sectionRow}>
+          <Text style={styles.section}>Today's Route</Text>
+          <Text style={styles.sectionMeta}>{routeCompanies.length} companies • {totalRouteStores} stores</Text>
+        </View>
+
+        {routeCompanies.length === 0 ? (
+          <View style={styles.empty}><Text style={styles.emptyText}>No planned visits for today</Text></View>
         ) : (
-          <View style={styles.empty}>
-            <Text style={styles.emptyText}>No beat plan for today</Text>
-          </View>
+          routeCompanies.map(company => {
+            const open = !!expanded[company.id];
+            return (
+              <View key={company.id} style={styles.companyCard} testID={`route-company-${company.id}`}>
+                <TouchableOpacity style={styles.companyHeader} onPress={() => toggle(company.id)} testID={`route-company-toggle-${company.id}`}>
+                  <View style={styles.companyIcon}><Building2 color={COLORS.primary} size={18} /></View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.companyName}>{company.name}</Text>
+                    <Text style={styles.companyMeta}>{company.owner_name} • {company.store_count} {company.store_count === 1 ? 'store' : 'stores'} planned</Text>
+                  </View>
+                  {open ? <ChevronDown color={COLORS.textSecondary} size={20} /> : <ChevronRight color={COLORS.textSecondary} size={20} />}
+                </TouchableOpacity>
+                {open && (
+                  <View style={styles.storesList}>
+                    {company.stores.map(store => (
+                      <View key={store.id} style={styles.storeCard} testID={`route-store-${store.id}`}>
+                        <View style={styles.storeTop}>
+                          <View style={styles.storeIcon}><Store color={COLORS.primary} size={14} /></View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.storeName}>{store.name}</Text>
+                            <Text style={styles.storeMeta} numberOfLines={1}>{store.address}</Text>
+                          </View>
+                          <View style={styles.channelPill}><Text style={styles.channelText}>{store.channel.replace('_', ' ')}</Text></View>
+                        </View>
+                        <View style={styles.actionsRow}>
+                          <TouchableOpacity style={styles.action} onPress={() => router.push({ pathname: '/order/new', params: { outlet_id: store.id } })} testID={`route-order-${store.id}`}>
+                            <ShoppingCart color={COLORS.primary} size={14} />
+                            <Text style={styles.actionText}>Order</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity style={styles.action} onPress={() => storeCheckIn(store)} disabled={checkingId === store.id} testID={`route-checkin-${store.id}`}>
+                            <CheckCircle2 color={COLORS.success} size={14} />
+                            <Text style={styles.actionText}>{checkingId === store.id ? '…' : 'Check-in'}</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity style={styles.action} onPress={() => setDetailsStore(store)} testID={`route-details-${store.id}`}>
+                            <Info color={COLORS.textSecondary} size={14} />
+                            <Text style={styles.actionText}>Details</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity style={styles.action} onPress={() => openPastOrders(store)} testID={`route-orders-${store.id}`}>
+                            <Receipt color={COLORS.warning} size={14} />
+                            <Text style={styles.actionText}>Orders</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            );
+          })
         )}
 
         <TouchableOpacity style={styles.cta} onPress={() => router.push('/order/new')} testID="cta-new-order">
@@ -137,6 +203,60 @@ export default function Dashboard() {
           <Text style={styles.ctaText}>Create New Order</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      <Modal visible={!!detailsStore} transparent animationType="slide" onRequestClose={() => setDetailsStore(null)}>
+        <View style={styles.modalBg}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Store Details</Text>
+              <TouchableOpacity onPress={() => setDetailsStore(null)} testID="route-close-details"><X color={COLORS.textPrimary} size={22} /></TouchableOpacity>
+            </View>
+            {detailsStore && (
+              <View style={{ padding: SPACING.md, gap: 14 }}>
+                <Text style={styles.detailName}>{detailsStore.name}</Text>
+                <View style={styles.detailRow}><Store color={COLORS.textSecondary} size={16} /><Text style={styles.detailText}>{detailsStore.owner_name}</Text></View>
+                <View style={styles.detailRow}><Phone color={COLORS.textSecondary} size={16} /><Text style={styles.detailText}>{detailsStore.phone}</Text></View>
+                <View style={styles.detailRow}><MapPin color={COLORS.textSecondary} size={16} /><Text style={styles.detailText}>{detailsStore.address}</Text></View>
+                <View style={styles.detailRow}><Building2 color={COLORS.textSecondary} size={16} /><Text style={styles.detailText}>Channel: {detailsStore.channel.replace('_', ' ')}</Text></View>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={!!pastOrdersStore} transparent animationType="slide" onRequestClose={() => setPastOrdersStore(null)}>
+        <View style={styles.modalBg}>
+          <View style={[styles.modalCard, { height: '75%' }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Past Orders</Text>
+              <TouchableOpacity onPress={() => setPastOrdersStore(null)} testID="route-close-past-orders"><X color={COLORS.textPrimary} size={22} /></TouchableOpacity>
+            </View>
+            {pastOrdersStore && <Text style={styles.modalSub}>{pastOrdersStore.name}</Text>}
+            {pastOrdersLoading ? (
+              <ActivityIndicator color={COLORS.primary} style={{ marginTop: 30 }} />
+            ) : (
+              <FlatList
+                data={pastOrders}
+                keyExtractor={(o) => o.id}
+                contentContainerStyle={{ padding: SPACING.md, gap: 8 }}
+                renderItem={({ item }) => (
+                  <View style={styles.orderRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.orderDate}>{new Date(item.created_at).toLocaleDateString()}</Text>
+                      <Text style={styles.orderItems} numberOfLines={1}>{item.items.length} items • by {item.sales_rep_name}</Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={styles.orderTotal}>₹{item.total.toLocaleString('en-IN')}</Text>
+                      <Text style={[styles.orderStatus, item.status === 'approved' && { color: COLORS.success }, item.status === 'rejected' && { color: COLORS.danger }]}>{item.status}</Text>
+                    </View>
+                  </View>
+                )}
+                ListEmptyComponent={<Text style={styles.emptyMsg}>No past orders for this store</Text>}
+              />
+            )}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -157,14 +277,41 @@ const styles = StyleSheet.create({
   progressBar: { height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.2)', marginTop: 10, overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: '#fff' },
   progressText: { color: '#cbd5ff', fontSize: 11, marginTop: 4 },
-  section: { fontSize: 18, fontWeight: '700', color: COLORS.textPrimary, marginTop: SPACING.lg, marginBottom: SPACING.sm },
-  beatCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, backgroundColor: COLORS.surfaceElevated, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, marginBottom: 8 },
-  beatIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#EEF2FF', alignItems: 'center', justifyContent: 'center' },
-  beatName: { fontSize: 15, fontWeight: '700', color: COLORS.textPrimary },
-  beatAddr: { fontSize: 12, color: COLORS.textSecondary, marginTop: 2 },
-  beatChannel: { fontSize: 10, color: COLORS.primary, fontWeight: '700', backgroundColor: '#EEF2FF', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4 },
+  sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: SPACING.lg, marginBottom: SPACING.sm },
+  section: { fontSize: 18, fontWeight: '700', color: COLORS.textPrimary },
+  sectionMeta: { fontSize: 11, color: COLORS.textSecondary },
   empty: { padding: 24, alignItems: 'center', backgroundColor: COLORS.surface, borderRadius: RADIUS.md },
   emptyText: { color: COLORS.textSecondary },
+  companyCard: { backgroundColor: COLORS.surfaceElevated, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, overflow: 'hidden', marginBottom: 8 },
+  companyHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: SPACING.md },
+  companyIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#EEF2FF', alignItems: 'center', justifyContent: 'center' },
+  companyName: { fontSize: 15, fontWeight: '800', color: COLORS.textPrimary },
+  companyMeta: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
+  storesList: { borderTopWidth: 1, borderTopColor: COLORS.border, padding: SPACING.md, gap: 8, backgroundColor: COLORS.surface },
+  storeCard: { backgroundColor: COLORS.surfaceElevated, borderRadius: RADIUS.md, padding: 10, borderWidth: 1, borderColor: COLORS.border, gap: 8 },
+  storeTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  storeIcon: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#EEF2FF', alignItems: 'center', justifyContent: 'center' },
+  storeName: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary },
+  storeMeta: { fontSize: 10, color: COLORS.textSecondary, marginTop: 2 },
+  channelPill: { backgroundColor: '#EEF2FF', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
+  channelText: { fontSize: 9, color: COLORS.primary, fontWeight: '700' },
+  actionsRow: { flexDirection: 'row', gap: 4 },
+  action: { flex: 1, paddingVertical: 7, borderRadius: RADIUS.sm, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.border, gap: 3 },
+  actionText: { fontSize: 10, fontWeight: '700', color: COLORS.textPrimary },
   cta: { marginTop: SPACING.lg, height: 52, backgroundColor: COLORS.primary, borderRadius: RADIUS.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   ctaText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
+  modalCard: { backgroundColor: COLORS.background, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '90%' },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: SPACING.md, borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  modalTitle: { fontSize: 18, fontWeight: '800', color: COLORS.textPrimary },
+  modalSub: { fontSize: 13, color: COLORS.textSecondary, paddingHorizontal: SPACING.md, paddingTop: 8 },
+  detailName: { fontSize: 18, fontWeight: '800', color: COLORS.textPrimary, marginBottom: 4 },
+  detailRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  detailText: { fontSize: 13, color: COLORS.textPrimary, flex: 1 },
+  orderRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, backgroundColor: COLORS.surfaceElevated, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border },
+  orderDate: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary },
+  orderItems: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
+  orderTotal: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary },
+  orderStatus: { fontSize: 10, color: COLORS.warning, fontWeight: '700', textTransform: 'uppercase', marginTop: 2 },
+  emptyMsg: { textAlign: 'center', color: COLORS.textSecondary, marginTop: 40 },
 });
