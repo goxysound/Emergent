@@ -296,7 +296,7 @@ const styles = StyleSheet.create({
   channelPill: { backgroundColor: '#EEF2FF', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
   channelText: { fontSize: 9, color: COLORS.primary, fontWeight: '700' },
   actionsRow: { flexDirection: 'row', gap: 4 },
-  action: { flex: 1, paddingVertical: 7, borderRadius: RADIUS.sm, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.border, gap: 3 },
+  action: { flex: 1, minHeight: 44, paddingVertical: 8, borderRadius: RADIUS.sm, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.border, gap: 3 },
   actionText: { fontSize: 10, fontWeight: '700', color: COLORS.textPrimary },
   cta: { marginTop: SPACING.lg, height: 52, backgroundColor: COLORS.primary, borderRadius: RADIUS.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   ctaText: { color: '#fff', fontSize: 16, fontWeight: '700' },
