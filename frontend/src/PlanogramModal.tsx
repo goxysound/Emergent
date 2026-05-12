@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, Modal, Alert, ActivityIndicator } from 'react-native';
-import { X, Check, ClipboardCheck } from 'lucide-react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, Modal, Alert, ActivityIndicator, ScrollView, Image } from 'react-native';
+import { X, Check, ClipboardCheck, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { api } from './api';
 import { COLORS, SPACING, RADIUS } from './theme';
 
 type Store = { id: string; name: string };
+type Planogram = { id: string; name: string; category: string; image_url: string; description?: string };
 
 type Props = {
   visible: boolean;
@@ -19,21 +20,42 @@ const SCORES = [
 ];
 
 export default function PlanogramModal({ visible, store, onClose }: Props) {
+  const [planograms, setPlanograms] = useState<Planogram[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState<Planogram | null>(null);
   const [score, setScore] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (visible) { setScore(null); setNotes(''); }
-  }, [visible]);
+    if (!visible || !store) return;
+    setSelected(null); setScore(null); setNotes(''); setPlanograms([]);
+    setLoading(true);
+    (async () => {
+      try {
+        const { data } = await api.get(`/outlets/${store.id}/planograms`);
+        setPlanograms(data);
+      } catch { /* ignore */ }
+      finally { setLoading(false); }
+    })();
+  }, [visible, store]);
+
+  // Group by category
+  const grouped: Record<string, Planogram[]> = {};
+  planograms.forEach(p => {
+    (grouped[p.category] ||= []).push(p);
+  });
 
   const submit = async () => {
-    if (!store) return;
+    if (!store || !selected) return;
     if (!score) { Alert.alert('Pick a score', 'Please select Good, Needs Improvement, or Poor'); return; }
     setSubmitting(true);
     try {
-      await api.post('/planogram-checks', { outlet_id: store.id, score, notes: notes.trim() || undefined });
-      Alert.alert('Planogram Check Saved', `Recorded "${SCORES.find(s => s.id === score)?.label}" for ${store.name}`);
+      await api.post('/planogram-checks', {
+        outlet_id: store.id, score, notes: notes.trim() || undefined,
+        planogram_id: selected.id,
+      });
+      Alert.alert('Planogram Check Saved', `${selected.name} → ${SCORES.find(s => s.id === score)?.label}`);
       onClose();
     } catch (e: any) {
       Alert.alert('Error', e?.response?.data?.detail || 'Failed to save');
@@ -48,56 +70,95 @@ export default function PlanogramModal({ visible, store, onClose }: Props) {
         <View style={styles.card}>
           <View style={styles.header}>
             <View style={styles.headerLeft}>
+              {selected && (
+                <TouchableOpacity onPress={() => { setSelected(null); setScore(null); }} testID="planogram-back">
+                  <ChevronLeft color={COLORS.textPrimary} size={22} />
+                </TouchableOpacity>
+              )}
               <ClipboardCheck color={COLORS.primary} size={20} />
-              <Text style={styles.title}>Planogram Check</Text>
+              <Text style={styles.title}>{selected ? selected.name : 'Planogram Check'}</Text>
             </View>
             <TouchableOpacity onPress={onClose} testID="planogram-close"><X color={COLORS.textPrimary} size={22} /></TouchableOpacity>
           </View>
-          {store && <Text style={styles.sub}>{store.name}</Text>}
+          {store && <Text style={styles.sub}>{store.name}{selected ? ` • ${selected.category}` : ''}</Text>}
 
-          <Text style={styles.label}>SHELF COMPLIANCE</Text>
-          <View style={styles.scoreRow}>
-            {SCORES.map(s => {
-              const active = score === s.id;
-              return (
+          <ScrollView contentContainerStyle={{ paddingBottom: 16 }}>
+            {!selected ? (
+              loading ? <ActivityIndicator color={COLORS.primary} style={{ marginTop: 30 }} /> :
+              planograms.length === 0 ? (
+                <View style={styles.empty}>
+                  <Text style={styles.emptyText}>No planograms assigned to this store yet</Text>
+                </View>
+              ) : (
+                <View style={{ paddingHorizontal: SPACING.md }}>
+                  {Object.entries(grouped).map(([cat, items]) => (
+                    <View key={cat}>
+                      <Text style={styles.catLabel}>{cat.toUpperCase()} • {items.length}</Text>
+                      {items.map(p => (
+                        <TouchableOpacity key={p.id} style={styles.planRow} onPress={() => setSelected(p)} testID={`planogram-item-${p.id}`}>
+                          <Image source={{ uri: p.image_url }} style={styles.thumb} />
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.planName}>{p.name}</Text>
+                            {p.description ? <Text style={styles.planDesc} numberOfLines={2}>{p.description}</Text> : null}
+                          </View>
+                          <ChevronRight color={COLORS.textSecondary} size={18} />
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  ))}
+                </View>
+              )
+            ) : (
+              <View>
+                <Image source={{ uri: selected.image_url }} style={styles.hero} />
+                {selected.description ? <Text style={styles.heroDesc}>{selected.description}</Text> : null}
+
+                <Text style={styles.label}>SHELF COMPLIANCE</Text>
+                <View style={styles.scoreRow}>
+                  {SCORES.map(s => {
+                    const active = score === s.id;
+                    return (
+                      <TouchableOpacity
+                        key={s.id}
+                        style={[styles.scoreBtn, active && { borderColor: s.color, backgroundColor: s.color + '15' }]}
+                        onPress={() => setScore(s.id)}
+                        testID={`planogram-score-${s.id}`}
+                      >
+                        <View style={[styles.dot, { backgroundColor: s.color }]} />
+                        <Text style={[styles.scoreLabel, active && { color: s.color }]}>{s.label}</Text>
+                        <Text style={styles.scoreDesc} numberOfLines={2}>{s.desc}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.label}>NOTES (OPTIONAL)</Text>
+                <TextInput
+                  style={styles.notes}
+                  placeholder="Add observations, missing SKUs, shelf damage..."
+                  placeholderTextColor="#A1A1AA"
+                  value={notes}
+                  onChangeText={setNotes}
+                  multiline
+                  testID="planogram-notes"
+                />
+
                 <TouchableOpacity
-                  key={s.id}
-                  style={[styles.scoreBtn, active && { borderColor: s.color, backgroundColor: s.color + '15' }]}
-                  onPress={() => setScore(s.id)}
-                  testID={`planogram-score-${s.id}`}
+                  style={[styles.submit, (!score || submitting) && { opacity: 0.5 }]}
+                  onPress={submit}
+                  disabled={!score || submitting}
+                  testID="planogram-submit"
                 >
-                  <View style={[styles.dot, { backgroundColor: s.color }]} />
-                  <Text style={[styles.scoreLabel, active && { color: s.color }]}>{s.label}</Text>
-                  <Text style={styles.scoreDesc} numberOfLines={2}>{s.desc}</Text>
+                  {submitting ? <ActivityIndicator color="#fff" /> : (
+                    <>
+                      <Check color="#fff" size={18} />
+                      <Text style={styles.submitText}>Save Check</Text>
+                    </>
+                  )}
                 </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          <Text style={styles.label}>NOTES (OPTIONAL)</Text>
-          <TextInput
-            style={styles.notes}
-            placeholder="Add observations, missing SKUs, shelf damage..."
-            placeholderTextColor="#A1A1AA"
-            value={notes}
-            onChangeText={setNotes}
-            multiline
-            testID="planogram-notes"
-          />
-
-          <TouchableOpacity
-            style={[styles.submit, (!score || submitting) && { opacity: 0.5 }]}
-            onPress={submit}
-            disabled={!score || submitting}
-            testID="planogram-submit"
-          >
-            {submitting ? <ActivityIndicator color="#fff" /> : (
-              <>
-                <Check color="#fff" size={18} />
-                <Text style={styles.submitText}>Save Check</Text>
-              </>
+              </View>
             )}
-          </TouchableOpacity>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -106,11 +167,20 @@ export default function PlanogramModal({ visible, store, onClose }: Props) {
 
 const styles = StyleSheet.create({
   bg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
-  card: { backgroundColor: COLORS.background, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 28 },
+  card: { backgroundColor: COLORS.background, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 28, maxHeight: '92%' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: SPACING.md, borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { fontSize: 18, fontWeight: '800', color: COLORS.textPrimary },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
+  title: { fontSize: 17, fontWeight: '800', color: COLORS.textPrimary, flex: 1 },
   sub: { fontSize: 13, color: COLORS.textSecondary, paddingHorizontal: SPACING.md, paddingTop: 10 },
+  empty: { padding: 40, alignItems: 'center' },
+  emptyText: { color: COLORS.textSecondary, fontSize: 14 },
+  catLabel: { fontSize: 11, fontWeight: '700', color: COLORS.textSecondary, letterSpacing: 1, marginTop: SPACING.md, marginBottom: 8 },
+  planRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, backgroundColor: COLORS.surfaceElevated, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, marginBottom: 8 },
+  thumb: { width: 56, height: 56, borderRadius: RADIUS.sm, backgroundColor: COLORS.surface },
+  planName: { fontSize: 14, fontWeight: '700', color: COLORS.textPrimary },
+  planDesc: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
+  hero: { width: '100%', height: 220, backgroundColor: COLORS.surface },
+  heroDesc: { fontSize: 13, color: COLORS.textSecondary, padding: SPACING.md, paddingBottom: 0 },
   label: { fontSize: 11, fontWeight: '700', color: COLORS.textSecondary, letterSpacing: 1, marginTop: SPACING.md, marginBottom: 8, paddingHorizontal: SPACING.md },
   scoreRow: { flexDirection: 'row', gap: 8, paddingHorizontal: SPACING.md },
   scoreBtn: { flex: 1, padding: 10, borderRadius: RADIUS.md, borderWidth: 1.5, borderColor: COLORS.border, backgroundColor: COLORS.surface, gap: 4, minHeight: 88 },

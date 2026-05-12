@@ -1,0 +1,59 @@
+{
+  "summary": "Iteration 6 — Bug fix + new Planogram entity both verified end-to-end. Backend: 27/27 tests pass in /app/backend/tests/test_iter6_planograms.py covering (a) catalog bug fix (exactly 3 default catalogs with names General Trade/Modern Trade/HORECA, every outlet re-linked to >=1 catalog_id, every product has catalog_ids), (b) planogram CRUD (GET /api/planograms returns >=5 with name/category/image_url/description; 2 Snacks planograms; admin POST 200 with persistence verify, rep POST 403), (c) outlet-channel planogram assignment (FreshMart MT → all 5; Quick Stop Cafe HORECA → exactly {Snacks Endcap, Beverages Cooler, Checkout Chocolate}; Sharma Kirana GT → exactly {Snacks Mass Aisle, Beverages Cooler, Premium Biscuits Aisle}; Beverages Cooler Layout shared across all 3; 404 for unknown outlet), (d) POST /api/planogram-checks with planogram_id returns planogram_name, 404 for bad id, backward-compat without planogram_id still works, and (e) regression smoke for auth/products/outlets/companies/companies-with-stores/beat-plan/orders/visits/attendance/analytics — all pass. Frontend (Expo web at https://field-sales-hub-17.preview.emergentagent.com, viewport 390x844, logged in as rep@fmcg.com/rep12345): Catalog tab now renders all 3 channel sections (General Trade, Modern Trade, HORECA) with grouped product cards across Snacks/Beverages/Biscuits/Chocolate — bug fixed, no empty page. Companies tab → expand a company → tap action-planogram-{id} on BigBasket Hub (modern_trade) → modal opens with 'Planogram Check' header and 5 planogram-item-{id} thumbnails grouped under SNACKS•2 / BEVERAGES•1 / BISCUITS•1 / CHOCOLATE•1. Tapping a planogram-item shows step 2: header = planogram name (e.g. 'Snacks Endcap Q1 2026'), planogram-back chevron present, hero image renders, 3 score testIDs + planogram-notes + Save Check button. Back chevron returns to list (5 items restored). Picking Good + notes + Submit fires POST /api/planogram-checks with payload {outlet_id, score:'good', notes, planogram_id} — captured verbatim via request listener — success alert auto-dismissed. Dashboard route-planogram-{id} on FreshMart Supermarket opens the same shared PlanogramModal component (5 items, identical grouped layout, all testIDs present). NOT the old score-first flow.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "Modal (web)", "issue": "Pre-existing cosmetic warning 'props.pointerEvents is deprecated' persists from RN Modal on web — unchanged from iter5, non-blocking."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter6_planograms.py",
+    "/app/test_reports/pytest/iter6_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py is now 848 lines (+77 for planogram block); well past the 700-line guideline. Strongly recommend splitting into routers/ (auth.py, catalogs.py, planograms.py, outlets.py, seed.py) before adding more iterations.",
+    "Seed for planograms is conditional on count==0; if a test accidentally inserts a 6th admin-created planogram, the seeded set still stays at 5 (idempotent). However the outlet-to-planogram re-link block only runs inside the same `if count==0` branch, so if planograms exist but outlet.planogram_ids was cleared, they would NOT be re-linked on next boot. Consider mirroring the catalog re-link pattern (always run the re-link step idempotently) for full defence-in-depth against future testing-agent deletions.",
+    "POST /api/planograms returns 200 not 201 (FastAPI default); minor REST convention nit, no functional impact.",
+    "GET /api/outlets/{id}/planograms returns 404 for unknown outlet ✓ but POST /api/planogram-checks with bad planogram_id returns 404 with detail 'Planogram not found' ✓ — both behave correctly. Good defence-in-depth.",
+    "PlanogramModal correctly resets state (selected, score, notes) on every visible=true transition via the useEffect — no stale step-2 state when reopening on a different store. Verified in UI.",
+    "Both dashboard.tsx and outlets.tsx import the SAME `../../src/PlanogramModal` — DRY confirmed in code review and visually identical modal in UI on both screens."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter6_planograms.py (new, 27 tests)",
+    "/app/test_reports/pytest/iter6_results.xml (new)",
+    "/app/test_reports/iteration_6.json (new)"
+  ],
+  "success_rate": {"backend": "100% (27/27)", "frontend": "100% of requested flows verified"},
+  "seed_data_creation": "Used existing seeded planograms (5) + outlet assignments. Created 1 TEST_iter6_admin_create planogram via admin POST (still present, idempotent re-seed leaves it intact). Created 2 TEST_iter6 PlanogramCheck rows via API (with and without planogram_id) + 1 via UI submit on FreshMart with planogram_id.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: EXPO_PUBLIC_BACKEND_URL=<url> pytest /app/backend/tests/test_iter6_planograms.py -v. New testIDs for iter6: planogram-item-{planogram_id} (step 1 list rows), planogram-back (step 2 back chevron). Preserved: planogram-close, planogram-score-good/needs_improvement/poor, planogram-notes, planogram-submit, route-planogram-{outlet_id} (dashboard), action-planogram-{outlet_id} (companies tab). Login testIDs are login-email-input / login-password-input / login-submit-button (NOT login-email/login-password/login-submit). Bottom-tab hrefs: /dashboard, /catalog, /outlets, /orders, /analytics, /profile. Companies tab cards have testID company-card-{id} (no separate expand toggle — tap the card itself OR they auto-expand). Default seeded planograms (5): 'Snacks Endcap Q1 2026' (Snacks), 'Snacks Mass Aisle' (Snacks), 'Beverages Cooler Layout' (Beverages), 'Premium Biscuits Aisle' (Biscuits), 'Checkout Chocolate Display' (Chocolate). Channel→planograms map: MT=all 5, HORECA={Endcap, Beverages Cooler, Chocolate}, GT={Mass Aisle, Beverages Cooler, Premium Biscuits}. FreshMart Supermarket=MT (assigned all 5). The catalog seed/re-link is now fully idempotent — safe to delete catalogs in tests; restart picks them back up.",
+  "verified_flows": [
+    "BUG FIX: GET /api/catalogs as rep → 3 catalogs (General Trade, Modern Trade, HORECA)",
+    "BUG FIX: Every outlet has >=1 catalog_id after re-link",
+    "BUG FIX: Every product has catalog_ids populated",
+    "BUG FIX: Frontend Catalog tab shows all 3 channel sections + products from Snacks/Beverages/Biscuits/Chocolate categories",
+    "GET /api/planograms → 5 seeded with required fields; 2 Snacks (one-cat-many-planos)",
+    "POST /api/planograms admin → 200 + GET verifies persistence",
+    "POST /api/planograms rep → 403",
+    "GET /api/outlets/{FreshMart MT}/planograms → all 5",
+    "GET /api/outlets/{Quick Stop HORECA}/planograms → exactly 3 expected",
+    "GET /api/outlets/{Sharma GT}/planograms → exactly 3 expected",
+    "Beverages Cooler Layout shared across MT+HORECA+GT outlets",
+    "GET /api/outlets/{bad-id}/planograms → 404",
+    "POST /api/planogram-checks with planogram_id → 200 + planogram_name populated",
+    "POST /api/planogram-checks with bad planogram_id → 404 'Planogram not found'",
+    "POST /api/planogram-checks without planogram_id → 200 (backward compat)",
+    "Regression: auth/me, products(>=8), outlets(>=6), companies(>=4), companies/with-stores, beat-plan/today, beat-plan/today/by-company, orders, visits, attendance, analytics/summary, analytics/team (admin 200 / rep 403) — all pass",
+    "Frontend Companies tab → action-planogram-{id} → 2-step modal opens",
+    "Step 1: 'Planogram Check' header + 5 planogram-item-{id} grouped by SNACKS•2/BEVERAGES•1/BISCUITS•1/CHOCOLATE•1 + thumbnails",
+    "Step 2: planogram name in header, planogram-back chevron, hero image, 3 score testIDs, planogram-notes textarea, Save Check button",
+    "planogram-back returns to step 1 (5 items restored)",
+    "Pick Good + notes 'TEST_iter6 UI submit' + Submit → POST /api/planogram-checks fires with exact payload {outlet_id, score:'good', notes, planogram_id} (captured via request listener)",
+    "Dashboard route-store route-planogram-{id} opens the IDENTICAL shared PlanogramModal (5 items + all testIDs verified)"
+  ]
+}

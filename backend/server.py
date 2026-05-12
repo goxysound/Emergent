@@ -140,6 +140,7 @@ class Outlet(BaseModel):
     channel: str = "general_trade"  # general_trade, modern_trade, horeca
     catalog_ids: List[str] = []
     company_id: Optional[str] = None
+    planogram_ids: List[str] = []
 
 class OutletCreate(BaseModel):
     name: str
@@ -151,6 +152,7 @@ class OutletCreate(BaseModel):
     channel: str = "general_trade"
     catalog_ids: List[str] = []
     company_id: Optional[str] = None
+    planogram_ids: List[str] = []
 
 class Company(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -227,12 +229,28 @@ class PlanogramCheck(BaseModel):
     sales_rep_name: str
     score: str  # "good", "needs_improvement", "poor"
     notes: Optional[str] = None
+    planogram_id: Optional[str] = None
+    planogram_name: Optional[str] = None
     checked_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 class PlanogramCheckCreate(BaseModel):
     outlet_id: str
     score: str
     notes: Optional[str] = None
+    planogram_id: Optional[str] = None
+
+class Planogram(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str
+    category: str
+    image_url: str
+    description: Optional[str] = None
+
+class PlanogramCreate(BaseModel):
+    name: str
+    category: str
+    image_url: str
+    description: Optional[str] = None
 
 class BeatPlan(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -478,10 +496,17 @@ async def create_planogram_check(req: PlanogramCheckCreate, user: dict = Depends
     outlet = await db.outlets.find_one({"id": req.outlet_id}, {"_id": 0})
     if not outlet:
         raise HTTPException(status_code=404, detail="Outlet not found")
+    planogram_name = None
+    if req.planogram_id:
+        plan = await db.planograms.find_one({"id": req.planogram_id}, {"_id": 0})
+        if not plan:
+            raise HTTPException(status_code=404, detail="Planogram not found")
+        planogram_name = plan["name"]
     chk = PlanogramCheck(
         outlet_id=outlet["id"], outlet_name=outlet["name"],
         sales_rep_id=user["id"], sales_rep_name=user["name"],
         score=req.score, notes=req.notes,
+        planogram_id=req.planogram_id, planogram_name=planogram_name,
     )
     await db.planogram_checks.insert_one(chk.dict())
     return chk
@@ -492,6 +517,29 @@ async def list_outlet_planogram_checks(outlet_id: str, user: dict = Depends(get_
     if user["role"] == "sales_rep":
         query["sales_rep_id"] = user["id"]
     items = await db.planogram_checks.find(query, {"_id": 0}).sort("checked_at", -1).to_list(200)
+    return items
+
+# ============ PLANOGRAMS ============
+@api_router.get("/planograms", response_model=List[Planogram])
+async def list_planograms(user: dict = Depends(get_current_user)):
+    items = await db.planograms.find({}, {"_id": 0}).to_list(500)
+    return items
+
+@api_router.post("/planograms", response_model=Planogram)
+async def create_planogram(p: PlanogramCreate, user: dict = Depends(require_roles("admin", "manager"))):
+    plan = Planogram(**p.dict())
+    await db.planograms.insert_one(plan.dict())
+    return plan
+
+@api_router.get("/outlets/{outlet_id}/planograms", response_model=List[Planogram])
+async def list_outlet_planograms(outlet_id: str, user: dict = Depends(get_current_user)):
+    outlet = await db.outlets.find_one({"id": outlet_id}, {"_id": 0})
+    if not outlet:
+        raise HTTPException(status_code=404, detail="Outlet not found")
+    ids = outlet.get("planogram_ids", []) or []
+    if not ids:
+        return []
+    items = await db.planograms.find({"id": {"$in": ids}}, {"_id": 0}).to_list(200)
     return items
 
 # ============ ATTENDANCE ============
@@ -685,40 +733,70 @@ async def seed_data():
                 plan = BeatPlan(sales_rep_id=rep["id"], date=today, outlet_ids=[o["id"] for o in outlets])
                 await db.beat_plans.insert_one(plan.dict())
 
-    # Catalogs (seed defaults if empty) + migrate existing products/outlets
-    if await db.catalogs.count_documents({}) == 0:
-        default_catalogs = [
-            {"name": "General Trade", "channel": "general_trade", "description": "Kirana stores, mom-and-pop shops"},
-            {"name": "Modern Trade", "channel": "modern_trade", "description": "Supermarkets, hypermarkets, chains"},
-            {"name": "HORECA", "channel": "horeca", "description": "Hotels, restaurants, cafes"},
-        ]
-        cat_by_channel = {}
-        for c in default_catalogs:
+    # Catalogs (seed defaults idempotently — recreate any missing default channel)
+    default_catalogs = [
+        {"name": "General Trade", "channel": "general_trade", "description": "Kirana stores, mom-and-pop shops"},
+        {"name": "Modern Trade", "channel": "modern_trade", "description": "Supermarkets, hypermarkets, chains"},
+        {"name": "HORECA", "channel": "horeca", "description": "Hotels, restaurants, cafes"},
+    ]
+    cat_by_channel = {}
+    for c in default_catalogs:
+        existing = await db.catalogs.find_one({"channel": c["channel"]}, {"_id": 0})
+        if existing:
+            cat_by_channel[c["channel"]] = existing["id"]
+        else:
             cat = Catalog(**c)
             await db.catalogs.insert_one(cat.dict())
             cat_by_channel[c["channel"]] = cat.id
 
-        # Migrate outlets: assign catalog matching their channel
-        async for outlet in db.outlets.find({}):
-            cid = cat_by_channel.get(outlet.get("channel", "general_trade"))
-            if cid:
-                await db.outlets.update_one({"id": outlet["id"]}, {"$set": {"catalog_ids": [cid]}})
+    # Re-link outlets to their channel catalog if missing
+    async for outlet in db.outlets.find({}):
+        cid = cat_by_channel.get(outlet.get("channel", "general_trade"))
+        current = outlet.get("catalog_ids") or []
+        if cid and cid not in current:
+            current = list({*current, cid})
+            await db.outlets.update_one({"id": outlet["id"]}, {"$set": {"catalog_ids": current}})
 
-        # Migrate products: assign catalogs by category (premium → MT+HORECA only)
-        gt = cat_by_channel.get("general_trade")
-        mt = cat_by_channel.get("modern_trade")
-        hr = cat_by_channel.get("horeca")
-        premium_skus = {"BIS002", "CHO001"}  # Oreo, Dairy Milk Silk → premium tier
-        async for prod in db.products.find({}):
-            if prod["sku"] in premium_skus:
-                cids = [mt, hr]
-            else:
-                cids = [gt, mt, hr]
-            await db.products.update_one({"id": prod["id"]}, {"$set": {"catalog_ids": cids}})
+    # Re-link products: premium SKUs → MT+HORECA only; others → all 3
+    premium_skus = {"BIS002", "CHO001"}
+    gt, mt, hr = cat_by_channel.get("general_trade"), cat_by_channel.get("modern_trade"), cat_by_channel.get("horeca")
+    async for prod in db.products.find({}):
+        target = [mt, hr] if prod["sku"] in premium_skus else [gt, mt, hr]
+        target = [t for t in target if t]
+        current = prod.get("catalog_ids") or []
+        if set(current) != set(target):
+            await db.products.update_one({"id": prod["id"]}, {"$set": {"catalog_ids": target}})
 
     # Ensure existing docs without catalog_ids field get an empty list (idempotent)
     await db.products.update_many({"catalog_ids": {"$exists": False}}, {"$set": {"catalog_ids": []}})
     await db.outlets.update_many({"catalog_ids": {"$exists": False}}, {"$set": {"catalog_ids": []}})
+    await db.outlets.update_many({"planogram_ids": {"$exists": False}}, {"$set": {"planogram_ids": []}})
+
+    # Planograms (seed once + assign to outlets if not yet assigned)
+    if await db.planograms.count_documents({}) == 0:
+        sample_planograms = [
+            {"name": "Snacks Endcap Q1 2026", "category": "Snacks", "image_url": "https://images.unsplash.com/photo-1604719312566-8912e9227c6a?w=600&q=80", "description": "Premium endcap layout — Lays + Kurkure side-by-side"},
+            {"name": "Snacks Mass Aisle", "category": "Snacks", "image_url": "https://images.unsplash.com/photo-1601598704991-eef6114775f9?w=600&q=80", "description": "Standard kirana shelf — value SKUs at eye level"},
+            {"name": "Beverages Cooler Layout", "category": "Beverages", "image_url": "https://images.unsplash.com/photo-1581636625402-29b2a704ef13?w=600&q=80", "description": "Cans on shelf 2-3, 1L bottles on bottom shelf"},
+            {"name": "Premium Biscuits Aisle", "category": "Biscuits", "image_url": "https://images.unsplash.com/photo-1558961363-fa8fdf82db35?w=600&q=80", "description": "Oreo + Parle-G alternating; price strips on every facing"},
+            {"name": "Checkout Chocolate Display", "category": "Chocolate", "image_url": "https://images.unsplash.com/photo-1623660053975-cf75a8be0908?w=600&q=80", "description": "Impulse-buy display near billing counter"},
+        ]
+        planogram_ids_by_name = {}
+        for p in sample_planograms:
+            plan = Planogram(**p)
+            await db.planograms.insert_one(plan.dict())
+            planogram_ids_by_name[p["name"]] = plan.id
+
+        # Assign to outlets: GT gets mass+beverages; MT gets all 5; HORECA gets endcap+beverages+chocolate
+        async for outlet in db.outlets.find({}):
+            channel = outlet.get("channel", "general_trade")
+            if channel == "modern_trade":
+                ids = list(planogram_ids_by_name.values())
+            elif channel == "horeca":
+                ids = [planogram_ids_by_name["Snacks Endcap Q1 2026"], planogram_ids_by_name["Beverages Cooler Layout"], planogram_ids_by_name["Checkout Chocolate Display"]]
+            else:  # general_trade
+                ids = [planogram_ids_by_name["Snacks Mass Aisle"], planogram_ids_by_name["Beverages Cooler Layout"], planogram_ids_by_name["Premium Biscuits Aisle"]]
+            await db.outlets.update_one({"id": outlet["id"]}, {"$set": {"planogram_ids": ids}})
 
     # Companies (seed 4 + map existing outlets if not assigned)
     if await db.companies.count_documents({}) == 0:
