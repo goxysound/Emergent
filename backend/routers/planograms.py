@@ -42,12 +42,20 @@ async def create_planogram_check(req: PlanogramCheckCreate, user: dict = Depends
         if not plan:
             raise HTTPException(status_code=404, detail="Planogram not found")
         planogram_name = plan["name"]
+    questionnaire_name = None
+    if req.questionnaire_id:
+        q = await db.questionnaires.find_one({"id": req.questionnaire_id}, {"_id": 0})
+        if not q:
+            raise HTTPException(status_code=404, detail="Questionnaire not found")
+        questionnaire_name = q["name"]
     chk = PlanogramCheck(
         outlet_id=outlet["id"], outlet_name=outlet["name"],
         sales_rep_id=user["id"], sales_rep_name=user["name"],
         score=req.score, notes=req.notes,
         planogram_id=req.planogram_id, planogram_name=planogram_name,
         photo_base64=req.photo_base64,
+        questionnaire_id=req.questionnaire_id, questionnaire_name=questionnaire_name,
+        answers=req.answers or [],
     )
     await db.planogram_checks.insert_one(chk.dict())
     return chk

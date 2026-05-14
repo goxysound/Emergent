@@ -5,15 +5,20 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import * as Location from 'expo-location';
 import { api } from '../../src/api';
 import { COLORS, SPACING, RADIUS } from '../../src/theme';
-import { Building2, ChevronDown, ChevronRight, Store, MapPin, Phone, ShoppingCart, CheckCircle2, Info, Receipt, X, Search, ClipboardCheck } from 'lucide-react-native';
+import { Building2, ChevronDown, ChevronRight, Store, MapPin, Phone, ShoppingCart, CheckCircle2, Info, Receipt, X, Search, ClipboardCheck, ListChecks, Check } from 'lucide-react-native';
 import HighlightText from '../../src/HighlightText';
 import PlanogramModal from '../../src/PlanogramModal';
+import { useAuth } from '../../src/AuthContext';
 
-type Outlet = { id: string; name: string; owner_name: string; phone: string; address: string; channel: string; latitude: number; longitude: number; catalog_ids: string[]; company_id?: string | null };
+type Outlet = { id: string; name: string; owner_name: string; phone: string; address: string; channel: string; latitude: number; longitude: number; catalog_ids: string[]; company_id?: string | null; planogram_ids?: string[]; questionnaire_ids?: string[] };
 type Company = { id: string; name: string; owner_name: string; contact_phone: string; headquarters: string; stores: Outlet[]; store_count: number };
+type Planogram = { id: string; name: string; category: string };
+type Questionnaire = { id: string; name: string; description?: string };
 
 export default function CompaniesScreen() {
   const router = useRouter();
+  const { user } = useAuth();
+  const canManage = user?.role === 'admin' || user?.role === 'manager';
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -25,6 +30,12 @@ export default function CompaniesScreen() {
   const [pastOrdersLoading, setPastOrdersLoading] = useState(false);
   const [query, setQuery] = useState('');
   const [planogramStore, setPlanogramStore] = useState<Outlet | null>(null);
+  // Admin/manager assignment state
+  const [assignMode, setAssignMode] = useState<'planograms' | 'questionnaires' | null>(null);
+  const [allPlanograms, setAllPlanograms] = useState<Planogram[]>([]);
+  const [allQuestionnaires, setAllQuestionnaires] = useState<Questionnaire[]>([]);
+  const [assignSaving, setAssignSaving] = useState(false);
+  const [tempSelectedIds, setTempSelectedIds] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -71,6 +82,52 @@ export default function CompaniesScreen() {
       const { data } = await api.get(`/outlets/${store.id}/orders`);
       setPastOrders(data);
     } finally { setPastOrdersLoading(false); }
+  };
+
+  const openAssign = async (mode: 'planograms' | 'questionnaires') => {
+    if (!detailsStore) return;
+    setAssignMode(mode);
+    setTempSelectedIds(mode === 'planograms' ? (detailsStore.planogram_ids || []) : (detailsStore.questionnaire_ids || []));
+    try {
+      if (mode === 'planograms' && allPlanograms.length === 0) {
+        const { data } = await api.get('/planograms');
+        setAllPlanograms(data);
+      } else if (mode === 'questionnaires' && allQuestionnaires.length === 0) {
+        const { data } = await api.get('/questionnaires');
+        setAllQuestionnaires(data);
+      }
+    } catch (e: any) {
+      Alert.alert('Error', e?.response?.data?.detail || 'Failed to load');
+    }
+  };
+
+  const toggleTempId = (id: string) => {
+    setTempSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  };
+
+  const saveAssignment = async () => {
+    if (!detailsStore || !assignMode) return;
+    setAssignSaving(true);
+    try {
+      if (assignMode === 'planograms') {
+        await api.patch(`/outlets/${detailsStore.id}/planograms`, { planogram_ids: tempSelectedIds });
+      } else {
+        await api.patch(`/outlets/${detailsStore.id}/questionnaires`, { questionnaire_ids: tempSelectedIds });
+      }
+      // Update local company state
+      setCompanies(prev => prev.map(c => ({
+        ...c,
+        stores: c.stores.map(s => s.id === detailsStore.id
+          ? { ...s, [assignMode === 'planograms' ? 'planogram_ids' : 'questionnaire_ids']: tempSelectedIds }
+          : s)
+      })));
+      setDetailsStore(prev => prev ? { ...prev, [assignMode === 'planograms' ? 'planogram_ids' : 'questionnaire_ids']: tempSelectedIds } as Outlet : prev);
+      setAssignMode(null);
+    } catch (e: any) {
+      Alert.alert('Error', e?.response?.data?.detail || 'Failed to save');
+    } finally {
+      setAssignSaving(false);
+    }
   };
 
   if (loading) return <SafeAreaView style={styles.loader}><ActivityIndicator color={COLORS.primary} size="large" /></SafeAreaView>;
@@ -220,7 +277,21 @@ export default function CompaniesScreen() {
                 <View style={styles.detailRow}><Phone color={COLORS.textSecondary} size={16} /><Text style={styles.detailText}>{detailsStore.phone}</Text></View>
                 <View style={styles.detailRow}><MapPin color={COLORS.textSecondary} size={16} /><Text style={styles.detailText}>{detailsStore.address}</Text></View>
                 <View style={styles.detailRow}><Building2 color={COLORS.textSecondary} size={16} /><Text style={styles.detailText}>Channel: {detailsStore.channel.replace('_', ' ')}</Text></View>
-                <Text style={styles.detailSection}>Assigned Catalogs: {detailsStore.catalog_ids?.length || 0}</Text>
+                <Text style={styles.detailSection}>Catalogs: {detailsStore.catalog_ids?.length || 0}  •  Planograms: {detailsStore.planogram_ids?.length || 0}  •  Questionnaires: {detailsStore.questionnaire_ids?.length || 0}</Text>
+                {canManage && (
+                  <View style={{ gap: 8, marginTop: 4 }}>
+                    <TouchableOpacity style={styles.manageBtn} onPress={() => openAssign('planograms')} testID="store-assign-planograms">
+                      <ClipboardCheck color={COLORS.primary} size={18} />
+                      <Text style={styles.manageBtnText}>Assign Planograms ({detailsStore.planogram_ids?.length || 0})</Text>
+                      <ChevronRight color={COLORS.textSecondary} size={18} />
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.manageBtn} onPress={() => openAssign('questionnaires')} testID="store-assign-questionnaires">
+                      <ListChecks color={COLORS.primary} size={18} />
+                      <Text style={styles.manageBtnText}>Assign Questionnaires ({detailsStore.questionnaire_ids?.length || 0})</Text>
+                      <ChevronRight color={COLORS.textSecondary} size={18} />
+                    </TouchableOpacity>
+                  </View>
+                )}
               </View>
             )}
           </View>
@@ -263,6 +334,69 @@ export default function CompaniesScreen() {
       </Modal>
 
       <PlanogramModal visible={!!planogramStore} store={planogramStore} onClose={() => setPlanogramStore(null)} />
+
+      {/* Assign Planograms / Questionnaires Modal */}
+      <Modal visible={!!assignMode} transparent animationType="slide" onRequestClose={() => setAssignMode(null)}>
+        <View style={styles.modalBg}>
+          <View style={[styles.modalCard, { height: '80%' }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>{assignMode === 'planograms' ? 'Assign Planograms' : 'Assign Questionnaires'}</Text>
+              <TouchableOpacity onPress={() => setAssignMode(null)} testID="close-assign"><X color={COLORS.textPrimary} size={22} /></TouchableOpacity>
+            </View>
+            {detailsStore && <Text style={styles.modalSub}>{detailsStore.name}</Text>}
+            <FlatList
+              data={assignMode === 'planograms' ? allPlanograms : allQuestionnaires}
+              keyExtractor={(it: any) => it.id}
+              contentContainerStyle={{ padding: SPACING.md, gap: 8, paddingBottom: 100 }}
+              renderItem={({ item }: any) => {
+                const checked = tempSelectedIds.includes(item.id);
+                return (
+                  <TouchableOpacity
+                    style={[styles.assignRow, checked && { borderColor: COLORS.primary, backgroundColor: '#EEF2FF' }]}
+                    onPress={() => toggleTempId(item.id)}
+                    testID={`assign-item-${item.id}`}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.assignName}>{item.name}</Text>
+                      {assignMode === 'planograms' && item.category ? (
+                        <Text style={styles.assignMeta}>{item.category.toUpperCase()}</Text>
+                      ) : null}
+                      {assignMode === 'questionnaires' && item.description ? (
+                        <Text style={styles.assignMeta} numberOfLines={2}>{item.description}</Text>
+                      ) : null}
+                    </View>
+                    <View style={[styles.check, checked && { backgroundColor: COLORS.primary, borderColor: COLORS.primary }]}>
+                      {checked && <Check color="#fff" size={14} />}
+                    </View>
+                  </TouchableOpacity>
+                );
+              }}
+              ListEmptyComponent={
+                <View style={{ alignItems: 'center', padding: 24 }}>
+                  <Text style={{ color: COLORS.textSecondary }}>
+                    No {assignMode === 'planograms' ? 'planograms' : 'questionnaires'} available. Create one first.
+                  </Text>
+                </View>
+              }
+            />
+            <View style={styles.saveBar}>
+              <TouchableOpacity
+                style={[styles.saveBtn, assignSaving && { opacity: 0.5 }]}
+                onPress={saveAssignment}
+                disabled={assignSaving}
+                testID="save-assign"
+              >
+                {assignSaving ? <ActivityIndicator color="#fff" /> : (
+                  <>
+                    <Check color="#fff" size={18} />
+                    <Text style={styles.saveBtnText}>Save ({tempSelectedIds.length} selected)</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -307,4 +441,13 @@ const styles = StyleSheet.create({
   orderTotal: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary },
   orderStatus: { fontSize: 10, color: COLORS.warning, fontWeight: '700', textTransform: 'uppercase', marginTop: 2 },
   emptyMsg: { textAlign: 'center', color: COLORS.textSecondary, marginTop: 40 },
+  manageBtn: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surfaceElevated },
+  manageBtnText: { flex: 1, fontSize: 14, fontWeight: '700', color: COLORS.textPrimary },
+  assignRow: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: RADIUS.md, borderWidth: 1.5, borderColor: COLORS.border, backgroundColor: COLORS.surfaceElevated },
+  assignName: { fontSize: 14, fontWeight: '700', color: COLORS.textPrimary },
+  assignMeta: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
+  check: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center' },
+  saveBar: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: SPACING.md, backgroundColor: COLORS.background, borderTopWidth: 1, borderTopColor: COLORS.border },
+  saveBtn: { height: 52, backgroundColor: COLORS.primary, borderRadius: RADIUS.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  saveBtnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
 });

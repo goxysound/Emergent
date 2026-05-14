@@ -5,7 +5,8 @@ from db import db
 from auth_deps import get_current_user, require_roles
 from models import (
     Outlet, OutletCreate, Product, Order, Planogram, PlanogramCheck,
-    AssignCatalogsRequest, AssignPlanogramsRequest,
+    AssignCatalogsRequest, AssignPlanogramsRequest, AssignQuestionnairesRequest,
+    Questionnaire,
 )
 
 router = APIRouter()
@@ -48,6 +49,25 @@ async def assign_outlet_planograms(outlet_id: str, body: AssignPlanogramsRequest
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Outlet not found")
     return {"ok": True}
+
+
+@router.patch("/outlets/{outlet_id}/questionnaires")
+async def assign_outlet_questionnaires(outlet_id: str, body: AssignQuestionnairesRequest, user: dict = Depends(require_roles("admin", "manager"))):
+    result = await db.outlets.update_one({"id": outlet_id}, {"$set": {"questionnaire_ids": body.questionnaire_ids}})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Outlet not found")
+    return {"ok": True}
+
+
+@router.get("/outlets/{outlet_id}/questionnaires", response_model=List[Questionnaire])
+async def list_outlet_questionnaires(outlet_id: str, user: dict = Depends(get_current_user)):
+    outlet = await db.outlets.find_one({"id": outlet_id}, {"_id": 0})
+    if not outlet:
+        raise HTTPException(status_code=404, detail="Outlet not found")
+    ids = outlet.get("questionnaire_ids", []) or []
+    if not ids:
+        return []
+    return await db.questionnaires.find({"id": {"$in": ids}}, {"_id": 0}).to_list(200)
 
 
 @router.get("/outlets/{outlet_id}/orders", response_model=List[Order])

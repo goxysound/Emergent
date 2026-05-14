@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { api } from '../../src/api';
 import { COLORS, SPACING, RADIUS } from '../../src/theme';
+import { useAuth } from '../../src/AuthContext';
 import { Plus, ChevronLeft, X, Check, Trash2, Store as StoreIcon, ClipboardCheck } from 'lucide-react-native';
 
 type Planogram = { id: string; name: string; category: string; image_url: string; description?: string };
@@ -11,6 +12,8 @@ type Outlet = { id: string; name: string; channel: string; planogram_ids: string
 
 export default function AdminPlanograms() {
   const router = useRouter();
+  const { user } = useAuth();
+  const canManage = user?.role === 'admin' || user?.role === 'manager';
   const [planograms, setPlanograms] = useState<Planogram[]>([]);
   const [outlets, setOutlets] = useState<Outlet[]>([]);
   const [loading, setLoading] = useState(true);
@@ -32,7 +35,10 @@ export default function AdminPlanograms() {
     } finally { setLoading(false); }
   }, []);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => {
+    if (!canManage) { router.replace('/(tabs)/dashboard'); return; }
+    load();
+  }, [canManage, load, router]));
 
   const createPlanogram = async () => {
     if (!name.trim() || !category.trim() || !imageUrl.trim()) {

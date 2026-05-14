@@ -81,6 +81,10 @@ class AssignPlanogramsRequest(BaseModel):
     planogram_ids: List[str]
 
 
+class AssignQuestionnairesRequest(BaseModel):
+    questionnaire_ids: List[str]
+
+
 # ============ OUTLETS ============
 class Outlet(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -94,6 +98,7 @@ class Outlet(BaseModel):
     catalog_ids: List[str] = []
     company_id: Optional[str] = None
     planogram_ids: List[str] = []
+    questionnaire_ids: List[str] = []
 
 
 class OutletCreate(BaseModel):
@@ -107,6 +112,7 @@ class OutletCreate(BaseModel):
     catalog_ids: List[str] = []
     company_id: Optional[str] = None
     planogram_ids: List[str] = []
+    questionnaire_ids: List[str] = []
 
 
 # ============ COMPANIES ============
@@ -216,7 +222,16 @@ class PlanogramCheck(BaseModel):
     planogram_id: Optional[str] = None
     planogram_name: Optional[str] = None
     photo_base64: Optional[str] = None
+    questionnaire_id: Optional[str] = None
+    questionnaire_name: Optional[str] = None
+    answers: List["QuestionnaireAnswer"] = []
     checked_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class QuestionnaireAnswer(BaseModel):
+    question_id: str
+    question_text: str
+    answer: str
 
 
 class PlanogramCheckCreate(BaseModel):
@@ -225,6 +240,40 @@ class PlanogramCheckCreate(BaseModel):
     notes: Optional[str] = None
     planogram_id: Optional[str] = None
     photo_base64: Optional[str] = None
+    questionnaire_id: Optional[str] = None
+    answers: List[QuestionnaireAnswer] = []
+
+
+# ============ QUESTIONNAIRES ============
+class QuestionnaireQuestion(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    text: str
+    type: str = "text"  # "text" | "yes_no" | "number" | "scale"
+    required: bool = True
+
+
+class Questionnaire(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str
+    description: Optional[str] = None
+    questions: List[QuestionnaireQuestion] = []
+    created_by: Optional[str] = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class QuestionnaireCreate(BaseModel):
+    name: str
+    description: Optional[str] = None
+    questions: List[QuestionnaireQuestion] = []
+
+
+class QuestionnaireUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    questions: Optional[List[QuestionnaireQuestion]] = None
+
+
+PlanogramCheck.model_rebuild()
 
 
 # ============ BEAT PLAN ============

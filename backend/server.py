@@ -10,7 +10,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from db import client
 from seed import seed_data
-from routers import auth, products, catalogs, outlets, companies, orders, visits_attendance, planograms, beat_plan, analytics_users
+from routers import auth, products, catalogs, outlets, companies, orders, visits_attendance, planograms, beat_plan, analytics_users, questionnaires
 
 app = FastAPI(title="FMCG Sales API")
 api_router = APIRouter(prefix="/api")
@@ -18,7 +18,7 @@ api_router = APIRouter(prefix="/api")
 # Wire all sub-routers under /api
 for module in (
     auth, products, catalogs, outlets, companies, orders,
-    visits_attendance, planograms, beat_plan, analytics_users,
+    visits_attendance, planograms, beat_plan, analytics_users, questionnaires,
 ):
     api_router.include_router(module.router)
 

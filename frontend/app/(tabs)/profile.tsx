@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/AuthContext';
 import { COLORS, SPACING, RADIUS } from '../../src/theme';
-import { LogOut, User as UserIcon, Mail, Shield, ClipboardCheck, ChevronRight } from 'lucide-react-native';
+import { LogOut, User as UserIcon, Mail, Shield, ClipboardCheck, ListChecks, ChevronRight } from 'lucide-react-native';
 
 export default function Profile() {
   const { user, logout } = useAuth();
@@ -54,6 +54,17 @@ export default function Profile() {
             <View style={{ flex: 1 }}>
               <Text style={styles.adminLabel}>Manage Planograms</Text>
               <Text style={styles.adminDesc}>Create, assign and remove planograms</Text>
+            </View>
+            <ChevronRight color={COLORS.textSecondary} size={20} />
+          </TouchableOpacity>
+        )}
+
+        {canManage && (
+          <TouchableOpacity style={styles.adminLink} onPress={() => router.push('/admin/questionnaires')} testID="profile-admin-questionnaires">
+            <View style={styles.adminIcon}><ListChecks color={COLORS.primary} size={18} /></View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.adminLabel}>Manage Questionnaires</Text>
+              <Text style={styles.adminDesc}>Build surveys and assign to stores</Text>
             </View>
             <ChevronRight color={COLORS.textSecondary} size={20} />
           </TouchableOpacity>
