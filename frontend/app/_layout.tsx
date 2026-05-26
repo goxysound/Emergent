@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { AuthProvider, useAuth } from '../src/AuthContext';
+import { SyncProvider } from '../src/sync/SyncContext';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { View, ActivityIndicator } from 'react-native';
@@ -44,8 +45,10 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <StatusBar style="dark" />
-        <RootNav />
+        <SyncProvider>
+          <StatusBar style="dark" />
+          <RootNav />
+        </SyncProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );

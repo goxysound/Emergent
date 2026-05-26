@@ -9,6 +9,8 @@ import { Building2, ChevronDown, ChevronRight, Store, MapPin, Phone, ShoppingCar
 import HighlightText from '../../src/HighlightText';
 import PlanogramModal from '../../src/PlanogramModal';
 import { useAuth } from '../../src/AuthContext';
+import { cachedApi } from '../../src/sync/cachedApi';
+import SyncStatusBadge from '../../src/sync/SyncStatusBadge';
 
 type Outlet = { id: string; name: string; owner_name: string; phone: string; address: string; channel: string; latitude: number; longitude: number; catalog_ids: string[]; company_id?: string | null; planogram_ids?: string[]; questionnaire_ids?: string[] };
 type Company = { id: string; name: string; owner_name: string; contact_phone: string; headquarters: string; stores: Outlet[]; store_count: number };
@@ -39,7 +41,7 @@ export default function CompaniesScreen() {
 
   const load = useCallback(async () => {
     try {
-      const { data } = await api.get('/companies/with-stores');
+      const data = await cachedApi.companiesWithStores();
       setCompanies(data);
       // Auto-expand first company
       if (data.length && Object.keys(expanded).length === 0) {
@@ -151,12 +153,17 @@ export default function CompaniesScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={{ padding: SPACING.md, paddingBottom: 4 }}>
-        <Text style={styles.title} testID="companies-title">Companies</Text>
-        <Text style={styles.subtitle}>
-          {isSearching
-            ? `${filteredCompanies.length} of ${companies.length} • ${totalMatchedStores} stores`
-            : `${companies.length} owners • ${totalStores} stores`}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title} testID="companies-title">Companies</Text>
+            <Text style={styles.subtitle}>
+              {isSearching
+                ? `${filteredCompanies.length} of ${companies.length} • ${totalMatchedStores} stores`
+                : `${companies.length} owners • ${totalStores} stores`}
+            </Text>
+          </View>
+          <SyncStatusBadge />
+        </View>
         <View style={styles.searchBox}>
           <Search color={COLORS.textSecondary} size={18} />
           <TextInput

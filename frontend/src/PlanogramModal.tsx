@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TextInput, TouchableOpacity, Modal, Alert, Acti
 import { X, Check, ClipboardCheck, ChevronLeft, ChevronRight, Camera, Trash2, ListChecks } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { api } from './api';
+import { cachedApi } from './sync/cachedApi';
 import { COLORS, SPACING, RADIUS } from './theme';
 
 type Store = { id: string; name: string };
@@ -45,12 +46,12 @@ export default function PlanogramModal({ visible, store, onClose }: Props) {
     setLoading(true);
     (async () => {
       try {
-        const [p, q] = await Promise.all([
-          api.get(`/outlets/${store.id}/planograms`),
-          api.get(`/outlets/${store.id}/questionnaires`).catch(() => ({ data: [] })),
+        const [planList, qList] = await Promise.all([
+          cachedApi.outletPlanograms(store.id),
+          cachedApi.outletQuestionnaires(store.id).catch(() => []),
         ]);
-        setPlanograms(p.data);
-        setQuestionnaires(q.data);
+        setPlanograms(planList);
+        setQuestionnaires(qList);
       } catch { /* ignore */ }
       finally { setLoading(false); }
     })();

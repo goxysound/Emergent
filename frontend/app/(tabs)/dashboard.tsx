@@ -4,6 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { useAuth } from '../../src/AuthContext';
 import { api } from '../../src/api';
+import { cachedApi } from '../../src/sync/cachedApi';
+import SyncStatusBadge from '../../src/sync/SyncStatusBadge';
 import { COLORS, SPACING, RADIUS } from '../../src/theme';
 import {
   MapPin, TrendingUp, CheckCircle2, Clock, Target, Truck,
@@ -35,21 +37,20 @@ export default function Dashboard() {
 
   const load = useCallback(async () => {
     try {
-      const [s, b] = await Promise.all([
-        api.get('/analytics/summary'),
-        api.get('/beat-plan/today/by-company').catch(() => ({ data: { companies: [] } })),
+      const [s, cos] = await Promise.all([
+        api.get('/analytics/summary').then(r => r.data).catch(() => null),
+        cachedApi.beatPlanToday(user?.id || ''),
       ]);
-      setSummary(s.data);
-      const cos: RouteCompany[] = b.data.companies || [];
-      setRouteCompanies(cos);
-      if (cos.length && Object.keys(expanded).length === 0) {
-        setExpanded({ [cos[0].id]: true });
+      if (s) setSummary(s);
+      setRouteCompanies(cos || []);
+      if ((cos || []).length && Object.keys(expanded).length === 0) {
+        setExpanded({ [(cos as any[])[0].id]: true });
       }
     } catch (e) {
       console.log('load err', e);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [user?.id]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -104,7 +105,7 @@ export default function Dashboard() {
     } finally { setPastOrdersLoading(false); }
   };
 
-  if (!summary) {
+  if (!summary && routeCompanies.length === 0) {
     return <SafeAreaView style={styles.loader}><ActivityIndicator color={COLORS.primary} size="large" /></SafeAreaView>;
   }
 
@@ -131,8 +132,13 @@ export default function Dashboard() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView contentContainerStyle={{ padding: SPACING.md, paddingBottom: 40 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
-        <Text style={styles.greeting} testID="dashboard-greeting">Hello, {user?.name?.split(' ')[0] || 'there'}</Text>
-        <Text style={styles.role}>{user?.role?.replace('_', ' ').toUpperCase()}</Text>
+        <View style={styles.headerRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.greeting} testID="dashboard-greeting">Hello, {user?.name?.split(' ')[0] || 'there'}</Text>
+            <Text style={styles.role}>{user?.role?.replace('_', ' ').toUpperCase()}</Text>
+          </View>
+          <SyncStatusBadge />
+        </View>
 
         <View style={styles.attendanceRow}>
           <TouchableOpacity style={[styles.attBtn, { backgroundColor: COLORS.success }]} onPress={() => markAttendance('check_in')} disabled={checking} testID="att-checkin">
@@ -145,21 +151,23 @@ export default function Dashboard() {
           </TouchableOpacity>
         </View>
 
-        <View style={styles.grid}>
-          <View style={[styles.cell, styles.cellLarge, { backgroundColor: COLORS.primary }]}>
-            <TrendingUp color="#fff" size={20} />
-            <Text style={[styles.cellLabel, { color: '#cbd5ff' }]}>Revenue</Text>
-            <Text style={[styles.cellValue, { color: '#fff' }]} testID="stat-revenue">{(summary.total_revenue || 0).toLocaleString('en-IN')}</Text>
-            <View style={styles.progressBar}>
-              <View style={[styles.progressFill, { width: `${summary.achievement_pct}%` }]} />
+        {summary && (
+          <View style={styles.grid}>
+            <View style={[styles.cell, styles.cellLarge, { backgroundColor: COLORS.primary }]}>
+              <TrendingUp color="#fff" size={20} />
+              <Text style={[styles.cellLabel, { color: '#cbd5ff' }]}>Revenue</Text>
+              <Text style={[styles.cellValue, { color: '#fff' }]} testID="stat-revenue">{(summary.total_revenue || 0).toLocaleString('en-IN')}</Text>
+              <View style={styles.progressBar}>
+                <View style={[styles.progressFill, { width: `${summary.achievement_pct}%` }]} />
+              </View>
+              <Text style={styles.progressText}>{summary.achievement_pct}% of {summary.target.toLocaleString('en-IN')} target</Text>
             </View>
-            <Text style={styles.progressText}>{summary.achievement_pct}% of {summary.target.toLocaleString('en-IN')} target</Text>
+            <View style={styles.cell}><Truck color={COLORS.primary} size={20} /><Text style={styles.cellLabel}>Orders</Text><Text style={styles.cellValue} testID="stat-orders">{summary.total_orders}</Text></View>
+            <View style={styles.cell}><Clock color={COLORS.warning} size={20} /><Text style={styles.cellLabel}>Pending</Text><Text style={styles.cellValue}>{summary.pending_orders}</Text></View>
+            <View style={styles.cell}><MapPin color={COLORS.success} size={20} /><Text style={styles.cellLabel}>Visits</Text><Text style={styles.cellValue}>{summary.visits}</Text></View>
+            <View style={styles.cell}><CheckCircle2 color={COLORS.primary} size={20} /><Text style={styles.cellLabel}>Approved</Text><Text style={styles.cellValue}>{summary.approved_orders}</Text></View>
           </View>
-          <View style={styles.cell}><Truck color={COLORS.primary} size={20} /><Text style={styles.cellLabel}>Orders</Text><Text style={styles.cellValue} testID="stat-orders">{summary.total_orders}</Text></View>
-          <View style={styles.cell}><Clock color={COLORS.warning} size={20} /><Text style={styles.cellLabel}>Pending</Text><Text style={styles.cellValue}>{summary.pending_orders}</Text></View>
-          <View style={styles.cell}><MapPin color={COLORS.success} size={20} /><Text style={styles.cellLabel}>Visits</Text><Text style={styles.cellValue}>{summary.visits}</Text></View>
-          <View style={styles.cell}><CheckCircle2 color={COLORS.primary} size={20} /><Text style={styles.cellLabel}>Approved</Text><Text style={styles.cellValue}>{summary.approved_orders}</Text></View>
-        </View>
+        )}
 
         <View style={styles.sectionRow}>
           <Text style={styles.section}>Today's Route</Text>
@@ -319,6 +327,7 @@ const styles = StyleSheet.create({
   loader: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: COLORS.background },
   greeting: { fontSize: 28, fontWeight: '800', color: COLORS.textPrimary },
   role: { fontSize: 12, fontWeight: '700', color: COLORS.primary, letterSpacing: 1.2, marginBottom: SPACING.md },
+  headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginBottom: 4 },
   attendanceRow: { flexDirection: 'row', gap: 10, marginBottom: SPACING.md },
   attBtn: { flex: 1, height: 48, borderRadius: RADIUS.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   attText: { color: '#fff', fontWeight: '700', fontSize: 14 },

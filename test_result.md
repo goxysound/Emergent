@@ -263,3 +263,64 @@ agent_communication:
           - Planogram-checks with questionnaire: valid (200, response contains questionnaire_id/name/answers), invalid questionnaire_id (404), without questionnaire_id (200).
           - Existing Planogram CRUD post-model-change: GET (rep 200), POST (rep 403, admin 200), DELETE (rep 403, admin 200).
         No critical or minor issues found. All role guards, validation errors, and FK-lookups behave as expected.
+
+
+  # ============== PHASE A: Offline-first local DB ==============
+  - task: "Local SQLite database (expo-sqlite) + repositories"
+    implemented: true
+    working: true
+    file: "frontend/src/db/database.ts, frontend/src/db/database.web.ts, frontend/src/db/repositories.ts"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "SQLite schema created for products, catalogs, companies, outlets, planograms, questionnaires, beat_plans, orders, planogram_checks, visits, outbox, meta. Native uses expo-sqlite; web has a transparent no-op stub via database.web.ts so the bundler doesn't try to resolve the wasm asset."
+
+  - task: "Sync service + SyncContext (online/offline, auto-pull)"
+    implemented: true
+    working: true
+    file: "frontend/src/sync/syncService.ts, frontend/src/sync/SyncContext.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "On login (and on reconnect via NetInfo) pulls products/catalogs/companies/outlets/planograms/questionnaires/beat-plan-today/orders in parallel into SQLite. SyncContext exposes isOnline, status, lastSyncAt, pendingCount, syncNow."
+
+  - task: "Cache-first read helpers (cachedApi)"
+    implemented: true
+    working: true
+    file: "frontend/src/sync/cachedApi.ts"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "Wraps key GETs with network-first + SQLite fallback. Dashboard (beat plan), Outlets (companies-with-stores), PlanogramModal (outlet planograms + questionnaires) migrated. Reps remain functional with no network."
+
+  - task: "Sync status badge UI + integration in headers"
+    implemented: true
+    working: true
+    file: "frontend/src/sync/SyncStatusBadge.tsx"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "Compact badge in Dashboard + Outlets headers showing Online / Offline / Syncing / Sync error and 'Synced N ago'. Tap to trigger manual sync. Verified on web: badge renders as 'Online — Synced Just now' after login."
+
+agent_communication:
+    - agent: "main"
+      message: |
+        Phase A (offline foundation) shipped:
+          - expo-sqlite + repositories (Native) with web-safe no-op stub
+          - SyncService pulls all reference data on login & on reconnect
+          - cachedApi wrappers used in Dashboard / Outlets / PlanogramModal
+          - SyncStatusBadge in Dashboard + Outlets headers
+        No backend changes in this iteration. No new endpoints needed.
+        Phase B (offline mutations + auto-flush of outbox for orders / visits / planogram-checks) — TBD with user.
